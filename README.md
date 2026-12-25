@@ -43,7 +43,7 @@ make build
 
 Serve the contents of `dist/` as static files, preserving its directory structure. Asset paths are relative, so the build can also be served under a subdirectory such as `/mailpit-reader/`. The deployed app does not require a Node.js server.
 
-For an existing Git checkout, `make deploy` pulls the current branch with `git pull --ff-only` and then runs `make build`. If the pull fails, the build does not run.
+For an existing Git checkout, `make deploy` pulls the current branch with `git pull --ff-only`, runs `make install`, and then runs `make build`. If any step fails, the remaining steps do not run.
 
 To check the production build locally, stop the development server and run `make preview`. This rebuilds the app and serves it at <http://127.0.0.1:8000/>.
 

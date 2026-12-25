@@ -13,6 +13,7 @@ build:
 
 deploy:
 	git pull --ff-only
+	$(MAKE) install
 	$(MAKE) build
 
 preview: build
