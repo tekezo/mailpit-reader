@@ -287,10 +287,6 @@ summary {
 .message-subject {
     grid-column: 1;
     grid-row: 1;
-}
-
-.message-subject,
-.message-address {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -298,12 +294,25 @@ summary {
 }
 
 .message-participants {
-    display: grid;
-    gap: 0.2rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem 0.75rem;
     min-width: 0;
     font-weight: 400;
     grid-column: 1 / -1;
     grid-row: 2;
+}
+
+.message-participants > .message-address {
+    display: inline-flex;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.2rem;
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
 }
 
 .message-participants:empty {
@@ -323,6 +332,11 @@ summary {
     vertical-align: bottom;
     white-space: inherit;
     text-align: left;
+    overflow-wrap: anywhere;
+}
+
+.recipient-menu-toggle > span:not(.address-icon) {
+    min-width: 0;
     overflow-wrap: anywhere;
 }
 
@@ -390,12 +404,6 @@ summary {
 
 .copy-feedback:not(:empty) {
     margin-top: 0.4rem;
-}
-
-.message > details[open] .message-address {
-    overflow: visible;
-    text-overflow: clip;
-    white-space: normal;
 }
 
 summary time {
@@ -598,4 +606,23 @@ button:disabled {
 
 .address-icon-cell.filled {
     background: currentcolor;
+}
+
+.message-preview {
+    grid-column: 1 / -1;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 5;
+    max-height: 7.5em;
+    line-height: 1.5;
+    overflow: hidden;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: 0.85rem;
+    font-weight: 400;
+    color: var(--muted);
+}
+
+.message > details[open] .message-preview {
+    display: none;
 }

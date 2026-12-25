@@ -882,3 +882,56 @@ test('gives addresses stable symmetric identicons without using their display na
         assert.deepEqual(fingerprint(participant), fingerprint(first));
     }
 });
+
+test('renders a plain-text preview of at most five source lines from the body cache', () => {
+    const { run } = reader();
+    assert.equal(run("bodyPreview('  \\r\\n  ' )"), 'No plain-text body.');
+    run(
+        `bodiesByMessage.set('preview', ${JSON.stringify('first\r\nsecond\r\n<script>third</script>\r\nfourth\r\nfifth\r\nsixth')})`,
+    );
+    const preview = run<TestElement>(`renderThread([{
+        ID: 'preview', Created: '2026-01-01T00:00:00Z'
+    }]).children[1].children[0].children[0].children[0].children[0].children[0].children[3]`);
+    assert.equal(
+        preview.textContent,
+        'first\nsecond\n<script>third</script>\nfourth\nfifth',
+    );
+    assert.equal(preview.children.length, 0);
+});
+
+test('loads previews four at a time, reuses requests, and skips removed messages', async () => {
+    const { run, requests } = reader();
+    run(`
+        const previews = Array.from({length: 6}, (_, index) => {
+            const preview = document.createElement('span');
+            preview.isConnected = true;
+            preview.dataset.messageId = 'preview-' + index;
+            return preview;
+        });
+        previewQueue = [...previews];
+        loadPreviews();
+    `);
+    assert.equal(requests.length, 4);
+    const shared = run<Promise<string>>("messageBody({ID:'preview-0'})");
+    assert.equal(requests.length, 4);
+    run('previews[4].isConnected = false');
+    requests[0].resolve(response('one\ntwo\nthree\nfour'));
+    await shared;
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(run('previews[0].textContent'), 'one\ntwo\nthree\nfour');
+    assert.equal(requests.length, 5);
+    assert.ok(requests[4].url.endsWith('/message/preview-5'));
+    run('previews[1].isConnected = false');
+    requests[1].resolve(response('detached'));
+    requests[2].reject(new Error('failed'));
+    requests[3].resolve(response(''));
+    requests[4].resolve(response('last'));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(run('previews[1].textContent'), '');
+    assert.match(
+        run<string>('previews[2].textContent'),
+        /Could not load preview/,
+    );
+    assert.equal(run('previews[3].textContent'), 'No plain-text body.');
+    assert.equal(run('activePreviews'), 0);
+});

@@ -175,6 +175,8 @@ function openSettings() {
 }
 
 function connect(next: Connection): void {
+    previewObserver?.disconnect();
+    previewQueue = [];
     clearTimeout(bodySearchTimer);
     bodySearch?.abort();
     bodySearch = undefined;
@@ -228,6 +230,63 @@ async function messageBody(
         });
     bodyRequestsByMessage.set(message.ID, request);
     return request;
+}
+
+function bodyPreview(text: string): string {
+    return (
+        text
+            .trim()
+            .split(/\r\n?|\n/)
+            .slice(0, 5)
+            .join('\n') || 'No plain-text body.'
+    );
+}
+
+let previewQueue: HTMLElement[] = [];
+let activePreviews = 0;
+const previewObserver =
+    typeof IntersectionObserver === 'undefined'
+        ? undefined
+        : new IntersectionObserver(
+              (entries) => {
+                  for (const entry of entries) {
+                      if (entry.isIntersecting) {
+                          previewObserver?.unobserve(entry.target);
+                          previewQueue.push(entry.target as HTMLElement);
+                      }
+                  }
+                  void loadPreviews();
+              },
+              { rootMargin: '200px' },
+          );
+
+async function loadPreviews(): Promise<void> {
+    while (activePreviews < 4 && previewQueue.length) {
+        const preview = previewQueue.shift()!;
+        if (!preview.isConnected) {
+            continue;
+        }
+        activePreviews++;
+        const currentConnection = connection;
+        void (async () => {
+            try {
+                const text = await messageBody({
+                    ID: preview.dataset.messageId!,
+                });
+                if (currentConnection === connection && preview.isConnected) {
+                    preview.textContent = bodyPreview(text);
+                }
+            } catch {
+                if (currentConnection === connection && preview.isConnected) {
+                    preview.textContent =
+                        'Could not load preview. Open message to retry.';
+                }
+            } finally {
+                activePreviews--;
+                void loadPreviews();
+            }
+        })();
+    }
 }
 
 function searchThreads() {
@@ -629,6 +688,17 @@ function renderThread(
                 ),
             );
         }
+        const preview = element('span', undefined, 'message-preview');
+        preview.dataset.messageId = message.ID;
+        const cachedBody = bodiesByMessage.get(message.ID);
+        preview.textContent =
+            cachedBody === undefined
+                ? 'Loading preview…'
+                : bodyPreview(cachedBody);
+        if (cachedBody === undefined) {
+            previewObserver?.observe(preview);
+        }
+        row.append(preview);
         summary.append(row);
         const details = element('div', undefined, 'message-detail');
         const content = element('div', undefined, 'message-content');
@@ -682,6 +752,7 @@ function renderThread(
                 if (connection !== currentConnection) {
                     return;
                 }
+                preview.textContent = bodyPreview(text);
                 content.replaceChildren(
                     text
                         ? linkedText(text)
@@ -706,6 +777,8 @@ function renderThread(
 }
 
 function renderList() {
+    previewObserver?.disconnect();
+    previewQueue = [];
     const query = search.value.trim();
     const visible = filterThreads(threads, query, bodiesByMessage);
 
