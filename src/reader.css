@@ -74,6 +74,12 @@ nav a {
     color: #fff;
 }
 
+nav svg {
+    width: 1rem;
+    height: 1rem;
+    flex-shrink: 0;
+}
+
 button,
 input,
 select {
@@ -272,15 +278,38 @@ summary {
 }
 
 .message-summary {
+    position: relative;
+    display: block;
+    list-style: none;
+    padding-left: 2rem;
     white-space: nowrap;
 }
 
+.message-summary::-webkit-details-marker {
+    display: none;
+}
+
+.message-summary > svg {
+    position: absolute;
+    top: 0.95rem;
+    left: 0.6rem;
+    transform: rotate(-90deg);
+}
+
+.message > details[open] > .message-summary {
+    padding-bottom: 0;
+}
+
+:where(.message > details[open]) > .message-summary > svg {
+    transform: none;
+}
+
 .message-row {
-    display: inline-grid;
+    display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     gap: 0.35rem 0.75rem;
-    width: calc(100% - 1.2rem);
+    width: 100%;
     vertical-align: top;
 }
 
@@ -419,7 +448,8 @@ summary time {
 }
 
 .message-detail {
-    padding: 0 0.9rem 1rem;
+    position: relative;
+    padding: 0 0.8rem 0.8rem 2rem;
 }
 
 pre {
@@ -452,10 +482,72 @@ pre {
     line-height: 1.5;
 }
 
+.message-content,
+.message-preview {
+    padding-right: 10rem;
+    font-size: 0.85rem;
+    font-weight: 400;
+    line-height: 1.5;
+    color: inherit;
+    overflow-wrap: anywhere;
+}
+
 .message-content {
-    border-top: 1px solid var(--outline);
-    margin: 0.85rem 0;
-    padding-top: 0.4rem;
+    min-height: 4.5rem;
+}
+
+.message-content pre {
+    font: inherit;
+    margin: 0;
+}
+
+.message-body-row {
+    position: relative;
+    grid-column: 1 / -1;
+    min-height: 4.5rem;
+}
+
+.message > details[open] .message-body-row {
+    min-height: 0;
+    height: 0;
+}
+
+.message-actions {
+    position: absolute;
+    top: 0;
+    right: 0;
+    z-index: 1;
+    max-width: calc(100% - 2.8rem);
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.35rem;
+}
+
+.message-actions > button {
+    display: inline-flex;
+    padding: 0.3rem 0.45rem;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.8rem;
+    font-weight: 400;
+    border: 1px solid var(--outline);
+    border-radius: 0.25rem;
+    background: transparent;
+    color: var(--muted);
+}
+
+.message-actions > button:where(:hover, :focus-visible) {
+    background: var(--selected);
+    color: var(--accent);
+}
+
+.header-dialog .message-headers {
+    border: 0;
+}
+
+.header-dialog .message-headers > summary {
+    display: none;
 }
 
 .thread-delete {
@@ -470,6 +562,15 @@ pre {
     border-radius: 0.4rem;
     background: var(--panel);
     color: light-dark(#9c2431, #ffb9bf);
+}
+
+.message-actions > .message-delete {
+    color: light-dark(#9c2431, #ffb9bf);
+    border-color: currentcolor;
+}
+
+.message-actions > .message-delete:where(:hover, :focus-visible) {
+    background: light-dark(#fff0f1, #48282e);
 }
 
 .message-feedback {
@@ -614,15 +715,21 @@ button:disabled {
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 5;
     max-height: 7.5em;
-    line-height: 1.5;
     overflow: hidden;
     white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    font-size: 0.85rem;
-    font-weight: 400;
-    color: var(--muted);
 }
 
 .message > details[open] .message-preview {
+    display: none;
+}
+
+nav :where(button, a),
+.thread-delete {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+nav :where(button, a)[hidden] {
     display: none;
 }

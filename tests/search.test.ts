@@ -136,6 +136,8 @@ function reader(storage = new Map<string, string>()) {
     const context = vm.createContext({
         navigator: { clipboard: { writeText: async () => {} } },
         URL,
+        FileText: [],
+        Trash2: [],
         Check: [],
         ChevronDown: [],
         createIcon: () => element('svg'),
@@ -148,7 +150,12 @@ function reader(storage = new Map<string, string>()) {
         buildMessageTree,
         groupGmailThreads,
         groupThreads,
-        window: { confirm: () => true, innerWidth: 1000, innerHeight: 800 },
+        window: {
+            confirm: () => true,
+            getSelection: () => null,
+            innerWidth: 1000,
+            innerHeight: 800,
+        },
         document: {
             addEventListener() {},
             querySelector(selector: string) {
@@ -371,8 +378,25 @@ test('shows addresses in the summary without repeating them in the opened messag
     ]);
     assert.deepEqual(
         Array.from(message.children[1].children, (child) => child.tagName),
-        ['DETAILS', 'DIV', 'BUTTON'],
+        ['DIV'],
     );
+    const bodyRow = message.children[0].children[0].children[3];
+    const actions = bodyRow.children[1];
+    assert.deepEqual(
+        Array.from(actions.children, (child) => child.tagName),
+        ['BUTTON', 'BUTTON'],
+    );
+    assert.equal(actions.children[0].children[0].tagName, 'SVG');
+    assert.equal(actions.children[1].children[0].tagName, 'SVG');
+    assert.equal(actions.children[0].children[1].textContent, 'Headers');
+    assert.equal(actions.children[1].children[1].textContent, 'Delete');
+    const headerDialog = thread.children[1].children[0].children[0].children[1];
+    assert.equal(headerDialog.open, false);
+    actions.children[0].listeners.click();
+    assert.equal(headerDialog.open, true);
+    assert.equal(headerDialog.children[1].open, true);
+    headerDialog.children[2].listeners.click();
+    assert.equal(headerDialog.open, false);
 });
 
 test('activates recipient views from individual To and Cc addresses without opening messages', () => {
@@ -891,7 +915,7 @@ test('renders a plain-text preview of at most five source lines from the body ca
     );
     const preview = run<TestElement>(`renderThread([{
         ID: 'preview', Created: '2026-01-01T00:00:00Z'
-    }]).children[1].children[0].children[0].children[0].children[0].children[0].children[3]`);
+    }]).children[1].children[0].children[0].children[0].children[0].children[0].children[3].children[0]`);
     assert.equal(
         preview.textContent,
         'first\nsecond\n<script>third</script>\nfourth\nfifth',
@@ -934,4 +958,119 @@ test('loads previews four at a time, reuses requests, and skips removed messages
     );
     assert.equal(run('previews[3].textContent'), 'No plain-text body.');
     assert.equal(run('activePreviews'), 0);
+});
+
+test('closes the opened body on ordinary clicks while preserving links and text selection', () => {
+    const { run } = reader();
+    run(`
+        const bodyThread = renderThread([{ID:'click-body', Created:'2026-01-01T00:00:00Z'}]);
+        const bodyDisclosure = bodyThread.children[1].children[0].children[0].children[0];
+        const bodyContent = bodyDisclosure.children[1].children[0];
+        bodyDisclosure.open = true;
+        expandedMessageIds.add('click-body');
+        const bodyClick = {button:0, composedPath:() => [{tagName:'PRE'}, bodyContent]};
+        bodyContent.listeners.click({...bodyClick, composedPath:() => [{tagName:'SPAN'}, {tagName:'A'}, bodyContent]});
+    `);
+    assert.equal(run('bodyDisclosure.open'), true);
+    assert.equal(run("expandedMessageIds.has('click-body')"), true);
+    run(`
+        window.getSelection = () => ({isCollapsed:false});
+        bodyContent.listeners.click(bodyClick);
+    `);
+    assert.equal(run('bodyDisclosure.open'), true);
+    run(`
+        window.getSelection = () => null;
+        bodyContent.listeners.click({...bodyClick,button:1});
+    `);
+    assert.equal(run('bodyDisclosure.open'), true);
+    run('bodyContent.listeners.click(bodyClick)');
+    assert.equal(run('bodyDisclosure.open'), false);
+    assert.equal(run("expandedMessageIds.has('click-body')"), false);
+});
+
+test('animates message height on opening and closing and respects reduced motion', () => {
+    const { run } = reader();
+    run(`
+        const animatedThread = renderThread([{ID:'animated', Created:'2026-01-01T00:00:00Z'}]);
+        const animatedDisclosure = animatedThread.children[1].children[0].children[0].children[0];
+        const animatedSummary = animatedDisclosure.children[0];
+        const animatedBody = animatedDisclosure.children[1].children[0];
+        const animations = [];
+        let cancelledAnimations = 0;
+        animatedDisclosure.getBoundingClientRect = () => ({height:animatedDisclosure.open ? 500 : 120});
+        animatedDisclosure.animate = (frames, options) => {
+            animations.push({frames, options});
+            return {cancel() { cancelledAnimations++; }};
+        };
+        window.matchMedia = () => ({matches:false});
+        const animationClick = {button:0, composedPath:()=>[], preventDefault() {}};
+        animatedSummary.listeners.click(animationClick);
+    `);
+    assert.equal(run('animatedDisclosure.open'), true);
+    assert.equal(run('animations[0].frames[0].height'), '120px');
+    assert.equal(run('animations[0].frames[1].height'), '500px');
+    assert.equal(run('animations[0].options.duration'), 180);
+    run('animatedBody.listeners.click(animationClick)');
+    assert.equal(run('animatedDisclosure.open'), false);
+    assert.equal(run('cancelledAnimations'), 1);
+    assert.equal(run('animations[1].frames[0].height'), '500px');
+    assert.equal(run('animations[1].frames[1].height'), '120px');
+    run(`
+        window.matchMedia = () => ({matches:true});
+        animatedSummary.listeners.click(animationClick);
+    `);
+    assert.equal(run('animatedDisclosure.open'), true);
+    assert.equal(run('animations.length'), 2);
+});
+
+test('measures cached body height before starting the opening animation', async () => {
+    const { run, requests } = reader();
+    run(`
+        linkedText = (text) => { const pre = document.createElement('pre'); pre.textContent = text; return pre; };
+        bodiesByMessage.set('cached-animation', 'Full cached body');
+        const cachedThread = renderThread([{ID:'cached-animation',Created:'2026-01-01T00:00:00Z'}]);
+        const cachedDisclosure = cachedThread.children[1].children[0].children[0].children[0];
+        const cachedContent = cachedDisclosure.children[1].children[0];
+        cachedDisclosure.isConnected = true;
+        cachedDisclosure.getBoundingClientRect = () => ({height:cachedDisclosure.open ? (cachedContent.dataset.loaded ? 500 : 130) : 120});
+        let cachedFrames;
+        cachedDisclosure.animate = (frames) => { cachedFrames = frames; return {cancel() {}}; };
+        cachedDisclosure.children[0].listeners.click({composedPath:()=>[],preventDefault() {}});
+    `);
+    assert.equal(run('cachedFrames[1].height'), '500px');
+    assert.equal(
+        run('cachedContent.children[0].textContent'),
+        'Full cached body',
+    );
+    await run('cachedDisclosure.listeners.toggle()');
+    assert.equal(requests.length, 0);
+    assert.equal(
+        run('cachedContent.children[0].textContent'),
+        'Full cached body',
+    );
+});
+
+test('retargets the animation when an uncached body arrives', async () => {
+    const { run, requests } = reader();
+    run(`
+        linkedText = (text) => { const pre = document.createElement('pre'); pre.textContent = text; return pre; };
+        const pendingThread = renderThread([{ID:'pending-animation',Created:'2026-01-01T00:00:00Z'}]);
+        const pendingDisclosure = pendingThread.children[1].children[0].children[0].children[0];
+        const pendingContent = pendingDisclosure.children[1].children[0];
+        pendingDisclosure.isConnected = true;
+        pendingDisclosure.getBoundingClientRect = () => ({height:pendingDisclosure.open ? (pendingContent.dataset.loaded ? 500 : 130) : 120});
+        const pendingAnimations = [];
+        pendingDisclosure.animate = (frames) => { pendingAnimations.push(frames); return {cancel() {}}; };
+        pendingDisclosure.children[0].listeners.click({composedPath:()=>[],preventDefault() {}});
+    `);
+    const loading = run<Promise<void>>('pendingDisclosure.listeners.toggle()');
+    requests[0].resolve(response('Newly loaded full body'));
+    await loading;
+    assert.equal(run('pendingAnimations.length'), 2);
+    assert.equal(run('pendingAnimations[1][0].height'), '130px');
+    assert.equal(run('pendingAnimations[1][1].height'), '500px');
+    assert.equal(
+        run('pendingContent.children[0].textContent'),
+        'Newly loaded full body',
+    );
 });

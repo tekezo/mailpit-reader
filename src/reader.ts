@@ -1,4 +1,10 @@
-import { Check, ChevronDown, createElement as createIcon } from 'lucide';
+import {
+    Check,
+    ChevronDown,
+    FileText,
+    Trash2,
+    createElement as createIcon,
+} from 'lucide';
 import {
     buildMessageTree,
     getThreadWarnings,
@@ -646,7 +652,16 @@ function renderThread(
             'thread-meta',
         ),
     );
-    const removeThread = element('button', 'Delete thread', 'thread-delete');
+    const removeThread = element('button', undefined, 'thread-delete');
+    removeThread.append(
+        createIcon(Trash2, {
+            width: 16,
+            height: 16,
+            'aria-hidden': 'true',
+            focusable: 'false',
+        }),
+        element('span', 'Delete thread'),
+    );
     removeThread.type = 'button';
     removeThread.addEventListener('click', () => {
         deleteMessages(
@@ -698,11 +713,96 @@ function renderThread(
         if (cachedBody === undefined) {
             previewObserver?.observe(preview);
         }
-        row.append(preview);
-        summary.append(row);
+        const bodyRow = element('span', undefined, 'message-body-row');
+        bodyRow.append(preview);
+        row.append(bodyRow);
+        summary.append(
+            row,
+            createIcon(ChevronDown, {
+                width: 16,
+                height: 16,
+                'aria-hidden': 'true',
+                focusable: 'false',
+            }),
+        );
         const details = element('div', undefined, 'message-detail');
+        let expansion: Animation | undefined;
+        function animateHeight(height: number): void {
+            expansion?.cancel();
+            if (
+                typeof disclosure.animate === 'function' &&
+                !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+            ) {
+                expansion = disclosure.animate(
+                    [
+                        { height: `${height}px`, overflow: 'clip' },
+                        {
+                            height: `${disclosure.getBoundingClientRect().height}px`,
+                            overflow: 'clip',
+                        },
+                    ],
+                    { duration: 180, easing: 'ease-out' },
+                );
+            }
+        }
+        function setMessageOpen(open: boolean): void {
+            const height = disclosure.getBoundingClientRect().height;
+            expansion?.cancel();
+            expansion = undefined;
+            if (open && !content.dataset.loaded) {
+                const cached = bodiesByMessage.get(message.ID);
+                if (cached !== undefined) {
+                    displayBody(cached);
+                } else {
+                    content.textContent = 'Loading message…';
+                }
+            }
+            disclosure.open = open;
+            if (open) {
+                expandedMessageIds.add(message.ID);
+            } else {
+                expandedMessageIds.delete(message.ID);
+            }
+            animateHeight(height);
+        }
+        summary.addEventListener('click', (event) => {
+            if (
+                event.defaultPrevented ||
+                event
+                    .composedPath()
+                    .some((node) =>
+                        ['A', 'BUTTON'].includes((node as HTMLElement).tagName),
+                    )
+            ) {
+                return;
+            }
+            event.preventDefault();
+            setMessageOpen(!disclosure.open);
+        });
         const content = element('div', undefined, 'message-content');
-        const remove = element('button', 'Delete message', 'message-delete');
+        content.addEventListener('click', (event) => {
+            if (
+                event.button !== 0 ||
+                event
+                    .composedPath()
+                    .some((node) => (node as HTMLElement).tagName === 'A') ||
+                window.getSelection()?.isCollapsed === false
+            ) {
+                return;
+            }
+            setMessageOpen(false);
+        });
+        const remove = element('button', undefined, 'message-delete');
+        remove.append(
+            createIcon(Trash2, {
+                width: 18,
+                height: 18,
+                'aria-hidden': 'true',
+                focusable: 'false',
+            }),
+        );
+        remove.append(element('span', 'Delete'));
+        remove.title = 'Delete';
         remove.type = 'button';
         remove.setAttribute(
             'aria-label',
@@ -715,9 +815,45 @@ function renderThread(
                 'Delete this message from Mailpit?',
             ),
         );
-        details.append(renderHeaders(message), content, remove);
+        const actions = element('span', undefined, 'message-actions');
+        const viewHeaders = element(
+            'button',
+            undefined,
+            'message-header-button',
+        );
+        viewHeaders.type = 'button';
+        viewHeaders.setAttribute(
+            'aria-label',
+            `View headers: ${subject(message)}`,
+        );
+        viewHeaders.title = 'View headers';
+        viewHeaders.append(
+            createIcon(FileText, {
+                width: 18,
+                height: 18,
+                'aria-hidden': 'true',
+                focusable: 'false',
+            }),
+        );
+        viewHeaders.append(element('span', 'Headers'));
+        const headerDialog = element('dialog', undefined, 'header-dialog');
+        headerDialog.setAttribute('aria-label', `Headers: ${subject(message)}`);
+        const headers = renderHeaders(message);
+        headers.open = true;
+        const closeHeaders = element('button', 'Close');
+        closeHeaders.type = 'button';
+        closeHeaders.addEventListener('click', () => headerDialog.close());
+        headerDialog.append(
+            element('h2', 'Message headers'),
+            headers,
+            closeHeaders,
+        );
+        viewHeaders.addEventListener('click', () => headerDialog.showModal());
+        actions.append(viewHeaders, remove);
+        bodyRow.append(actions);
+        details.append(content);
         disclosure.append(summary, details);
-        card.append(disclosure);
+        card.append(disclosure, headerDialog);
         branch.append(card);
         container.append(branch);
         if (node.children.length) {
@@ -732,6 +868,20 @@ function renderThread(
             }
         }
 
+        function displayBody(text: string): void {
+            content.dataset.loaded = 'true';
+            preview.textContent = bodyPreview(text);
+            content.replaceChildren(
+                text.trim()
+                    ? linkedText(text.trim())
+                    : element(
+                          'p',
+                          'This message has no plain-text body. Open Mailpit to view HTML or attachments.',
+                      ),
+            );
+        }
+
+        let loadingBody = false;
         async function showBody() {
             if (!disclosure.isConnected) {
                 return;
@@ -741,30 +891,40 @@ function renderThread(
                 return;
             }
             expandedMessageIds.add(message.ID);
-            if (content.dataset.loaded) {
+            if (content.dataset.loaded || loadingBody) {
                 return;
             }
-            content.dataset.loaded = 'true';
+            const cached = bodiesByMessage.get(message.ID);
+            if (cached !== undefined) {
+                displayBody(cached);
+                return;
+            }
+            loadingBody = true;
             content.textContent = 'Loading message…';
             const currentConnection = connection;
             try {
                 const text = await messageBody(message);
-                if (connection !== currentConnection) {
+                if (
+                    connection !== currentConnection ||
+                    !disclosure.isConnected
+                ) {
                     return;
                 }
-                preview.textContent = bodyPreview(text);
-                content.replaceChildren(
-                    text
-                        ? linkedText(text)
-                        : element(
-                              'p',
-                              'This message has no plain-text body. Open Mailpit to view HTML or attachments.',
-                          ),
-                );
+                const height = disclosure.getBoundingClientRect().height;
+                displayBody(text);
+                if (disclosure.open) {
+                    animateHeight(height);
+                }
             } catch {
-                delete content.dataset.loaded;
-                content.textContent =
-                    'Could not load the message. Close and reopen it to try again.';
+                if (
+                    connection === currentConnection &&
+                    disclosure.isConnected
+                ) {
+                    content.textContent =
+                        'Could not load the message. Close and reopen it to try again.';
+                }
+            } finally {
+                loadingBody = false;
             }
         }
 

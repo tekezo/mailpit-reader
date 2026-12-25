@@ -1,12 +1,12 @@
 # Mailpit Reader
 
-Mailpit Reader displays captured Mailpit messages as reply trees in a single-column inbox. Search by subject, email address, or plain-text body, and click a message to read it inline. You can delete individual messages or an entire displayed thread after confirmation.
+Mailpit Reader displays captured Mailpit messages as reply trees in a single-column inbox. Search by subject, email address, or plain-text body, and click a message to read it inline. Click the opened body to collapse it; links and text selection remain usable. You can delete individual messages or an entire displayed thread after confirmation.
 
 The reader loads at most the latest 500 messages in Mailpit’s listing order. Search and recipient views apply within those messages. Older messages are excluded from thread construction.
 
 Collapsed messages show up to five lines of plain-text body. Previews load as messages approach the viewport, with up to four preview requests at a time, and share the cache used by search and opened messages.
 
-Search also loads unopened message bodies, showing progress and reporting incomplete results if a request fails. Open messages stay open when filtering or changing thread mode. Expand **Headers** inside a message to inspect its captured header fields; headers are hidden by default. Use **Open Mailpit** to open the Mailpit web UI in another tab for HTML and attachments.
+Search also loads unopened message bodies, showing progress and reporting incomplete results if a request fails. Open messages stay open when filtering or changing thread mode. Use the **Headers** button to the right of the body preview or opened body to inspect captured header fields in a dialog. The **Delete** button below it deletes the message. Use **Open Mailpit** to open the Mailpit web UI in another tab for HTML and attachments.
 
 Open the menu beside an address in a message’s **From**, **To**, or **Cc** and choose **View as** to see only messages whose **To** or **Cc** includes that address. The choices come from the captured messages, and address matching ignores case. Threads are rebuilt using only these messages: references to invisible Message-IDs do not link threads, even when multiple visible messages reference the same invisible parent. A visible ancestor in `References` can still connect replies. Each message chooses its own parent from its `In-Reply-To`, then its nearest visible `References` entry. Relationships between other messages are not inferred from that ancestor list, so missing headers are not repaired by the reader. Header inspection retains the original values so you can check how the messages were addressed and threaded. Search and Gmail compatibility mode apply within this view, and **Delete thread** deletes only the displayed messages. The highlighted banner shows the active recipient; choose **Clear View as** to return to the complete inbox.
 
