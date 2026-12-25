@@ -30,6 +30,20 @@ body {
     color: #fff;
 }
 
+.brand {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+}
+
+.build-commit {
+    font-family: ui-monospace, monospace;
+    font-size: 0.75rem;
+    color: #c8d1ef;
+    white-space: nowrap;
+}
+
 h1,
 h2 {
     margin: 0;
