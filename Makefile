@@ -3,13 +3,17 @@
 HOST ?= 127.0.0.1
 PORT ?= 8000
 
-.PHONY: serve build preview install audit format format-check lint lint-fix test check
+.PHONY: serve build deploy preview install audit format format-check lint lint-fix test check
 
 serve:
 	pnpm run dev --host "$(HOST)" --port "$(PORT)"
 
 build:
 	pnpm run build
+
+deploy:
+	git pull --ff-only
+	$(MAKE) build
 
 preview: build
 	pnpm run preview --host "$(HOST)" --port "$(PORT)"

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { URL } from 'node:url';
 import { defineConfig } from 'vite';
@@ -65,4 +66,3 @@ export default defineConfig({
         strictPort: true,
     },
 });
-import { execFileSync } from 'node:child_process';
