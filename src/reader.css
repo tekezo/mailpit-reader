@@ -163,7 +163,7 @@ input {
 }
 
 .thread-meta,
-.message-from,
+.message-participants,
 time {
     color: var(--muted);
     font-size: 0.85rem;
@@ -231,10 +231,49 @@ summary {
     font-weight: 600;
 }
 
-.message-from {
-    display: block;
-    margin-top: 0.25rem;
+.message-summary {
+    white-space: nowrap;
+}
+
+.message-row {
+    display: inline-grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.35rem 0.75rem;
+    width: calc(100% - 1.2rem);
+    vertical-align: top;
+}
+
+.message-subject {
+    grid-column: 1;
+    grid-row: 1;
+}
+
+.message-subject,
+.message-address {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.message-participants {
+    display: grid;
+    gap: 0.2rem;
+    min-width: 0;
     font-weight: 400;
+    grid-column: 1 / -1;
+    grid-row: 2;
+}
+
+.message-participants:empty {
+    display: none;
+}
+
+.message > details[open] .message-address {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
 }
 
 summary time {
@@ -243,24 +282,14 @@ summary time {
     font-weight: 400;
 }
 
+.message-summary time {
+    margin: 0;
+    grid-column: 2;
+    grid-row: 1;
+}
+
 .message-detail {
     padding: 0 0.9rem 1rem;
-}
-
-dl {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    gap: 0.35rem 0.75rem;
-    font-size: 0.9rem;
-}
-
-dt {
-    color: var(--muted);
-}
-
-dd {
-    margin: 0;
-    min-width: 0;
 }
 
 pre {
@@ -392,10 +421,5 @@ button:disabled {
 
     .thread-heading {
         flex-wrap: wrap;
-    }
-
-    summary time {
-        display: block;
-        margin: 0.25rem 0 0;
     }
 }

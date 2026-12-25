@@ -273,12 +273,6 @@ function dateOf(message: MailpitMessage | undefined): string {
     return Number.isNaN(date.getTime()) ? '' : dateFormat.format(date);
 }
 
-function addField(list: HTMLElement, label: string, value: string): void {
-    if (value) {
-        list.append(element('dt', label), element('dd', value));
-    }
-}
-
 function linkedText(text: string): HTMLPreElement {
     const body = element('pre');
     let offset = 0;
@@ -382,6 +376,23 @@ async function deleteMessages(
     }
 }
 
+function renderParticipants(message: MailpitMessage): HTMLSpanElement {
+    const participants = element('span', undefined, 'message-participants');
+    const fields: [string, string][] = [
+        ['From', addresses([message.From])],
+        ['To', addresses(message.To)],
+        ['Cc', addresses(message.Cc)],
+    ];
+    for (const [label, value] of fields) {
+        if (value) {
+            participants.append(
+                element('span', `${label}: ${value}`, 'message-address'),
+            );
+        }
+    }
+    return participants;
+}
+
 function renderHeaders(
     message: Pick<MailpitMessage, 'ID'>,
 ): HTMLDetailsElement {
@@ -434,22 +445,15 @@ function renderThread(thread: MailThread): HTMLLIElement {
         const card = element('article', undefined, 'message');
         const disclosure = element('details');
         disclosure.dataset.messageId = message.ID;
-        const summary = element('summary');
-        summary.append(
+        const summary = element('summary', undefined, 'message-summary');
+        const row = element('span', undefined, 'message-row');
+        row.append(
             element('span', subject(message), 'message-subject'),
+            renderParticipants(message),
             element('time', dateOf(message)),
-            element(
-                'span',
-                addresses([message.From].filter(Boolean)),
-                'message-from',
-            ),
         );
+        summary.append(row);
         const details = element('div', undefined, 'message-detail');
-        const fields = element('dl');
-        addField(fields, 'From', addresses([message.From].filter(Boolean)));
-        addField(fields, 'To', addresses(message.To));
-        addField(fields, 'Cc', addresses(message.Cc));
-        addField(fields, 'Bcc', addresses(message.Bcc));
         const content = element('div', undefined, 'message-content');
         const remove = element('button', 'Delete message', 'message-delete');
         remove.type = 'button';
@@ -464,7 +468,7 @@ function renderThread(thread: MailThread): HTMLLIElement {
                 'Delete this message from Mailpit?',
             ),
         );
-        details.append(fields, renderHeaders(message), content, remove);
+        details.append(renderHeaders(message), content, remove);
         disclosure.append(summary, details);
         card.append(disclosure);
         branch.append(card);

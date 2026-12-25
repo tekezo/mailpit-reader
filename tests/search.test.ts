@@ -187,6 +187,47 @@ const response = (Text: string): TestResponse => ({
     json: async () => ({ Text }),
 });
 
+test('shows addresses in the summary without repeating them in the opened message', () => {
+    const { run } = reader();
+    const thread = run<TestElement>(`renderThread([{
+        ID: 'a', Subject: 'Participants', Created: '2026-01-01T00:00:00Z',
+        From: { Name: 'Alice', Address: 'alice@example.test' },
+        To: [{ Name: 'Bob', Address: 'bob@example.test' }, { Address: 'other@example.test' }],
+        Cc: [{ Name: 'Carol', Address: 'carol@example.test' }]
+    }])`);
+    const message = thread.children[1].children[0].children[0].children[0];
+    const participants = message.children[0].children[0].children[1];
+    assert.equal(message.open, false);
+    assert.deepEqual(
+        Array.from(participants.children, (child) => child.textContent),
+        [
+            'From: Alice <alice@example.test>',
+            'To: Bob <bob@example.test>, other@example.test',
+            'Cc: Carol <carol@example.test>',
+        ],
+    );
+    assert.deepEqual(
+        Array.from(message.children[1].children, (child) => child.tagName),
+        ['DETAILS', 'DIV', 'BUTTON'],
+    );
+});
+
+test('omits empty address rows from the summary', () => {
+    const { run } = reader();
+    const participants = run<TestElement>(`renderParticipants({
+        ID: 'a', Created: '2026-01-01T00:00:00Z',
+        From: { Address: 'alice@example.test' }, To: [], Cc: null
+    })`);
+    assert.deepEqual(
+        Array.from(participants.children, (child) => child.textContent),
+        ['From: alice@example.test'],
+    );
+    const empty = run<TestElement>(
+        "renderParticipants({ ID: 'empty', Created: '2026-01-01T00:00:00Z' })",
+    );
+    assert.equal(empty.children.length, 0);
+});
+
 test('keeps headers collapsed and displays repeated values and HTML-like content as plain text', () => {
     const { run, requests } = reader();
     run(`headersByMessage.set('a', {
