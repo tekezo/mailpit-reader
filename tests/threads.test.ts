@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildMessageTree, groupGmailThreads } from '../src/threads.ts';
+import {
+    buildMessageTree,
+    getThreadWarnings,
+    groupGmailThreads,
+} from '../src/threads.ts';
 import type {
     MailpitHeaders,
     MailpitMessage,
@@ -148,4 +152,138 @@ test('does not restore parents outside a Gmail compatibility group', () => {
         groups.map((group) => structure(buildMessageTree(group, headers))),
         [[['reply', []]], [['root', []]]],
     );
+});
+
+test('does not infer another message’s parent from a References ancestor list', () => {
+    const messages = [message('a'), message('b', 1), message('c', 2)];
+    const headers = new Map<string, MailpitHeaders>([
+        ['c', { References: ['<a@example.test> <b@example.test>'] }],
+    ]);
+    assert.deepEqual(structure(buildMessageTree(messages, headers)), [
+        ['a', []],
+        ['b', [['c', []]]],
+    ]);
+});
+
+test('warns on conflicting direct parents even when neither parent is visible', () => {
+    const warnings = getThreadWarnings(
+        [message('reply')],
+        new Map([
+            [
+                'reply',
+                {
+                    'in-reply-to': ['<b@example.test>'],
+                    REFERENCES: ['<a@example.test>'],
+                },
+            ],
+        ]),
+    );
+    assert.match(warnings.get('reply')![0], /does not match/);
+});
+
+test('checks ancestor inheritance only against a visible unambiguous parent', () => {
+    const headers = new Map<string, MailpitHeaders>([
+        ['parent', { References: ['<ancestor@example.test>'] }],
+        [
+            'reply',
+            {
+                'In-Reply-To': ['<parent@example.test>'],
+                References: ['<wrong@example.test> <parent@example.test>'],
+            },
+        ],
+    ]);
+    assert.match(
+        getThreadWarnings([message('parent'), message('reply')], headers).get(
+            'reply',
+        )![0],
+        /ancestor list/,
+    );
+    class VisibleHeaders extends Map<string, MailpitHeaders> {
+        override get(id: string) {
+            assert.notEqual(id, 'parent');
+            return super.get(id);
+        }
+    }
+    assert.equal(
+        getThreadWarnings([message('reply')], new VisibleHeaders(headers)).size,
+        0,
+    );
+    assert.equal(
+        getThreadWarnings(
+            [
+                message('parent'),
+                { ...message('duplicate'), MessageID: '<parent@example.test>' },
+                message('reply'),
+            ],
+            headers,
+        ).size,
+        0,
+    );
+});
+
+test('accepts a correct ancestor list including hidden IDs and the parent In-Reply-To fallback', () => {
+    const parentCases: MailpitHeaders[] = [
+        { References: ['<ancestor@example.test>'] },
+        { 'In-Reply-To': ['<ancestor@example.test>'] },
+    ];
+    for (const parentHeaders of parentCases) {
+        const headers = new Map<string, MailpitHeaders>([
+            ['parent', parentHeaders],
+            [
+                'reply',
+                {
+                    'In-Reply-To': ['<parent@example.test>'],
+                    References: [
+                        '<ancestor@example.test> <parent@example.test>',
+                    ],
+                },
+            ],
+        ]);
+        assert.equal(
+            getThreadWarnings([message('parent'), message('reply')], headers)
+                .size,
+            0,
+        );
+    }
+});
+
+test('does not report omissions or multiple reply parents as contradictory', () => {
+    const cases: MailpitHeaders[] = [
+        {},
+        { 'In-Reply-To': ['<missing@example.test>'] },
+        { References: ['<missing@example.test>'] },
+        {
+            'In-Reply-To': ['<a@example.test> <b@example.test>'],
+            References: ['<other@example.test>'],
+        },
+    ];
+    for (const headers of cases) {
+        assert.equal(
+            getThreadWarnings([message('reply')], new Map([['reply', headers]]))
+                .size,
+            0,
+        );
+    }
+});
+
+test('warns on self references and duplicate ancestors without changing the headers', () => {
+    const headers = new Map<string, MailpitHeaders>([
+        [
+            'reply',
+            {
+                'In-Reply-To': ['<reply@example.test>'],
+                References: [
+                    '<a@example.test> <a@example.test> <reply@example.test>',
+                ],
+            },
+        ],
+    ]);
+    const before = JSON.stringify([...headers]);
+    const warnings = getThreadWarnings([message('reply')], headers).get(
+        'reply',
+    )!;
+    assert.equal(warnings.length, 2);
+    assert.match(warnings[0], /itself/);
+    assert.match(warnings[1], /duplicate/);
+    assert.equal(JSON.stringify([...headers]), before);
 });

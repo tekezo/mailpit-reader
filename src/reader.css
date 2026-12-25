@@ -75,7 +75,8 @@ nav a {
 }
 
 button,
-input {
+input,
+select {
     font: inherit;
     color: inherit;
 }
@@ -107,9 +108,34 @@ main {
 }
 
 .inbox-controls {
+    display: grid;
+    gap: 0.75rem;
+}
+
+.search-controls {
     display: flex;
     align-items: center;
     gap: 1rem;
+}
+
+.recipient-filter {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-width: 0;
+    font-size: 0.9rem;
+    padding: 0.75rem;
+    border: 2px solid var(--accent);
+    border-radius: 0.4rem;
+    background: var(--selected);
+    color: var(--accent);
+    justify-content: space-between;
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
+}
+
+.recipient-filter[hidden] {
+    display: none;
 }
 
 .search-field {
@@ -284,6 +310,88 @@ summary {
     display: none;
 }
 
+.recipient-menu-toggle {
+    padding: 0 0.25rem;
+    border: 0;
+    border-radius: 0.2rem;
+    background: var(--selected);
+    color: var(--accent);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    max-width: 100%;
+    vertical-align: bottom;
+    white-space: inherit;
+    text-align: left;
+    overflow-wrap: anywhere;
+}
+
+.recipient-menu-toggle svg {
+    flex-shrink: 0;
+}
+
+.recipient-menu {
+    margin: 0;
+    position: fixed;
+    max-width: calc(100vw - 16px);
+    white-space: normal;
+    overflow-wrap: anywhere;
+    padding: 0.25rem;
+    border: 1px solid var(--outline);
+    border-radius: 0.4rem;
+    background: var(--panel);
+    color: inherit;
+}
+
+.recipient-filter button {
+    padding: 0.35rem 0.65rem;
+    border: 1px solid var(--outline);
+    border-radius: 0.3rem;
+    background: var(--panel);
+}
+
+.recipient-menu button {
+    display: block;
+    width: 100%;
+    text-align: left;
+    padding: 0.55rem 0.75rem;
+    border: 0;
+    border-radius: 0.25rem;
+    background: transparent;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.recipient-menu button:where(:hover, :focus-visible, [aria-pressed='true']) {
+    background: var(--selected);
+    color: var(--accent);
+}
+
+.recipient-menu button:where(:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+
+.recipient-menu button svg {
+    vertical-align: middle;
+    margin-left: 0.5rem;
+}
+
+.recipient-viewing-label {
+    margin-left: 0.25rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+
+.copy-feedback {
+    display: block;
+    font-size: 0.85rem;
+}
+
+.copy-feedback:not(:empty) {
+    margin-top: 0.4rem;
+}
+
 .message > details[open] .message-address {
     overflow: visible;
     text-overflow: clip;
@@ -425,8 +533,11 @@ button:disabled {
 
 @media (width <= 48rem) {
     .inbox-controls {
-        gap: 0.65rem;
         padding: 0.75rem;
+    }
+
+    .search-controls {
+        gap: 0.65rem;
     }
 
     .thread-mode {
@@ -436,4 +547,37 @@ button:disabled {
     .thread-heading {
         flex-wrap: wrap;
     }
+}
+
+.toast {
+    position: fixed;
+    bottom: 1.5rem;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 10;
+    max-width: calc(100vw - 2rem);
+    padding: 0.75rem 1.25rem;
+    border: 1px solid var(--accent);
+    border-radius: 0.5rem;
+    background: var(--selected);
+    color: var(--accent);
+    box-shadow: 0 0.25rem 1rem #0003;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+    pointer-events: none;
+}
+
+.toast:empty {
+    display: none;
+}
+
+.thread-warning {
+    grid-column: 1 / -1;
+    padding: 0.4rem 0.6rem;
+    border-left: 3px solid light-dark(#986400, #ffd479);
+    background: light-dark(#fff4d6, #46391c);
+    color: light-dark(#714600, #ffe0a0);
+    white-space: normal;
+    font-weight: 500;
+    overflow-wrap: anywhere;
 }

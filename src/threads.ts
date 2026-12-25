@@ -16,6 +16,81 @@ function headerIds(headers: MailpitHeaders, name: string): string[] {
     );
 }
 
+/** Inspect only supplied messages; hidden parents must not influence diagnostics. */
+export function getThreadWarnings(
+    messages: readonly MailpitMessage[],
+    headersByMessage: ReadonlyMap<string, MailpitHeaders>,
+): Map<string, string[]> {
+    const ids = new Map<string, MailpitMessage[]>();
+    const ownIdOf = (message: MailpitMessage) =>
+        headerIds(headersByMessage.get(message.ID) ?? {}, 'message-id')[0] ??
+        message.MessageID?.trim().replace(/^<|>$/g, '');
+    for (const message of messages) {
+        const id = ownIdOf(message);
+        if (id) {
+            ids.set(id, [...(ids.get(id) ?? []), message]);
+        }
+    }
+    const result = new Map<string, string[]>();
+    for (const message of messages) {
+        const headers = headersByMessage.get(message.ID) ?? {};
+        const replyTo = headerIds(headers, 'in-reply-to');
+        const references = headerIds(headers, 'references');
+        const ownId = ownIdOf(message);
+        const warnings: string[] = [];
+        if (ownId && [...replyTo, ...references].includes(ownId)) {
+            warnings.push(
+                'In-Reply-To or References refers to this message itself.',
+            );
+        }
+        if (new Set(references).size !== references.length) {
+            warnings.push('References contains duplicate Message-IDs.');
+        }
+        // Multiple parents are permitted; their References construction is undefined.
+        if (replyTo.length === 1 && references.length) {
+            if (references.at(-1) !== replyTo[0]) {
+                warnings.push(
+                    'In-Reply-To does not match the last Message-ID in References.',
+                );
+            } else {
+                const parents = ids.get(replyTo[0]) ?? [];
+                if (parents.length === 1 && parents[0] !== message) {
+                    const parentHeaders =
+                        headersByMessage.get(parents[0].ID) ?? {};
+                    const parentReferences = headerIds(
+                        parentHeaders,
+                        'references',
+                    );
+                    const parentReplyTo = headerIds(
+                        parentHeaders,
+                        'in-reply-to',
+                    );
+                    const expected = [
+                        ...(parentReferences.length
+                            ? parentReferences
+                            : parentReplyTo.length === 1
+                              ? parentReplyTo
+                              : []),
+                        replyTo[0],
+                    ];
+                    if (
+                        references.length !== expected.length ||
+                        references.some((id, index) => id !== expected[index])
+                    ) {
+                        warnings.push(
+                            'References does not preserve the visible parent’s ancestor list.',
+                        );
+                    }
+                }
+            }
+        }
+        if (warnings.length) {
+            result.set(message.ID, warnings);
+        }
+    }
+    return result;
+}
+
 const byDate = (left: MailpitMessage, right: MailpitMessage) =>
     Date.parse(left.Created) - Date.parse(right.Created);
 const newestThreadFirst = (left: MailThread, right: MailThread) =>
@@ -71,8 +146,21 @@ export function buildMessageTree(
 export function groupThreads(
     messages: readonly MailpitMessage[],
     headersByMessage: ReadonlyMap<string, MailpitHeaders>,
+    { visibleReferencesOnly = false }: { visibleReferencesOnly?: boolean } = {},
 ): MailThread[] {
-    // Use virtual nodes for referenced Message-IDs, even when Mailpit no longer has the original.
+    const visibleMessageIds = new Set<string>();
+    if (visibleReferencesOnly) {
+        for (const message of messages) {
+            const headers = headersByMessage.get(message.ID) ?? {};
+            const ownId =
+                headerIds(headers, 'message-id')[0] ??
+                message.MessageID?.trim().replace(/^<|>$/g, '');
+            if (ownId) {
+                visibleMessageIds.add(ownId);
+            }
+        }
+    }
+    // The complete inbox can use virtual nodes; recipient views only link visible IDs.
     const parents = new Map<string, string>();
     const parentOf = (node: string): string => parents.get(node) ?? node;
 
@@ -106,6 +194,9 @@ export function groupThreads(
         }
         const messageNode = root('mail:' + message.ID);
         for (const id of references) {
+            if (visibleReferencesOnly && !visibleMessageIds.has(id)) {
+                continue;
+            }
             parents.set(root('id:' + id), messageNode);
         }
     }

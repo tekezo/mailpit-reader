@@ -1,9 +1,12 @@
+import { Check, ChevronDown, createElement as createIcon } from 'lucide';
 import {
     buildMessageTree,
+    getThreadWarnings,
     groupGmailThreads,
     groupThreads,
 } from './threads.ts';
 import { filterThreads } from './search.ts';
+import { filterMessagesByRecipient } from './recipients.ts';
 import type {
     Connection,
     MailpitAddress,
@@ -15,8 +18,10 @@ import type {
 } from './types.ts';
 
 const list = query<HTMLOListElement>('#threads');
+const maxMessages = 500;
 const status = query<HTMLParagraphElement>('#status');
 const search = query<HTMLInputElement>('#search');
+const recipient = query<HTMLInputElement>('#recipient');
 const settings = query<HTMLButtonElement>('#settings');
 const settingsDialog = query<HTMLDialogElement>('#connection-settings');
 const settingsForm = query<HTMLFormElement>('#connection-form');
@@ -47,6 +52,43 @@ let bodyController = new AbortController();
 let bodySearch: AbortController | undefined;
 let bodySearchTimer: ReturnType<typeof setTimeout> | undefined;
 let bodySearchError = false;
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
+
+function showToast(message: string): void {
+    clearTimeout(toastTimer);
+    const toast = query<HTMLElement>('#toast');
+    toast.textContent = message;
+    toastTimer = setTimeout(() => {
+        toast.textContent = '';
+        toastTimer = undefined;
+    }, 3000);
+}
+
+let dismissingRecipientMenu: HTMLElement | null = null;
+
+function captureMenuPointerDown(event: PointerEvent): void {
+    const menu = document.querySelector<HTMLElement>(
+        '.recipient-menu:popover-open',
+    );
+    dismissingRecipientMenu =
+        menu && !event.composedPath().includes(menu) ? menu : null;
+}
+
+function captureMenuClick(event: MouseEvent): void {
+    if (!dismissingRecipientMenu) {
+        return;
+    }
+    const menu = dismissingRecipientMenu;
+    dismissingRecipientMenu = null;
+    event.preventDefault();
+    event.stopPropagation();
+    if (menu.matches(':popover-open')) {
+        menu.hidePopover();
+    }
+}
+
+document.addEventListener('pointerdown', captureMenuPointerDown, true);
+document.addEventListener('click', captureMenuClick, true);
 
 function query<T extends HTMLElement>(selector: string): T {
     const node = document.querySelector<T>(selector);
@@ -143,8 +185,11 @@ function connect(next: Connection): void {
     connection = next;
     openMailpit.href = connection.mailpitUrl.href;
     openMailpit.hidden = false;
+    query<HTMLElement>('#inbox-limit').hidden = true;
     inboxThreads = [];
     threads = [];
+    recipient.value = '';
+    updateRecipientView();
     headersByMessage.clear();
     bodiesByMessage.clear();
     expandedMessageIds.clear();
@@ -199,7 +244,7 @@ function searchThreads() {
 }
 
 async function searchBodies(controller: AbortController): Promise<void> {
-    const missing = inboxThreads
+    const missing = threads
         .flat()
         .filter((message) => !bodiesByMessage.has(message.ID));
     let failed = false;
@@ -324,6 +369,7 @@ async function deleteMessages(
     }
 
     deletingMessages = true;
+    recipient.disabled = true;
     settings.disabled = true;
     button.disabled = true;
     deleteStatus.textContent = 'Deleting messages…';
@@ -361,6 +407,7 @@ async function deleteMessages(
                 .flat()
                 .filter((item) => !deleted.has(item.ID));
             inboxThreads = groupThreads(remaining, headersByMessage);
+            updateRecipientView();
             updateThreadMode();
         }
         deleteStatus.textContent =
@@ -371,6 +418,7 @@ async function deleteMessages(
                   : 'Could not delete the selected messages.';
     } finally {
         deletingMessages = false;
+        recipient.disabled = false;
         settings.disabled = false;
         button.disabled = false;
     }
@@ -378,17 +426,106 @@ async function deleteMessages(
 
 function renderParticipants(message: MailpitMessage): HTMLSpanElement {
     const participants = element('span', undefined, 'message-participants');
-    const fields: [string, string][] = [
-        ['From', addresses([message.From])],
-        ['To', addresses(message.To)],
-        ['Cc', addresses(message.Cc)],
+    const fields: [string, (MailpitAddress | null | undefined)[]][] = [
+        ['From', [message.From]],
+        ['To', message.To ?? []],
+        ['Cc', message.Cc ?? []],
     ];
-    for (const [label, value] of fields) {
-        if (value) {
-            participants.append(
-                element('span', `${label}: ${value}`, 'message-address'),
-            );
+    for (const [label, values] of fields) {
+        const populated = values.filter((value) => addresses([value]));
+        if (!populated.length) {
+            continue;
         }
+        const row = element('span', `${label}: `, 'message-address');
+        populated.forEach((value, index) => {
+            if (index) {
+                row.append(element('span', ', '));
+            }
+            const address = value?.Address.trim().toLowerCase();
+            if (!address) {
+                row.append(element('span', addresses([value])));
+                return;
+            }
+            const name = element('span', addresses([value]));
+            const menu = element('span', undefined, 'recipient-menu');
+            menu.setAttribute('popover', 'auto');
+            const viewing = recipient.value === address;
+            const action = element(
+                'button',
+                `${viewing ? 'Clear View as' : 'View as'} ${address}`,
+            );
+            action.type = 'button';
+            action.setAttribute('aria-pressed', String(viewing));
+            action.setAttribute(
+                'aria-label',
+                `${viewing ? 'Clear View as' : 'View as'} ${address}${viewing ? ' (Viewing)' : ''}`,
+            );
+            if (viewing) {
+                action.append(
+                    createIcon(Check, {
+                        width: 14,
+                        height: 14,
+                        'aria-hidden': 'true',
+                        focusable: 'false',
+                    }),
+                    element('span', 'Viewing', 'recipient-viewing-label'),
+                );
+            }
+            action.addEventListener('click', (event) => {
+                event.preventDefault();
+                if (recipient.disabled) {
+                    return;
+                }
+                menu.hidePopover();
+                recipient.value = viewing ? '' : address;
+                updateThreadMode();
+            });
+            const copy = element('button', 'Copy address');
+            copy.type = 'button';
+            copy.setAttribute('aria-label', `Copy address ${address}`);
+            const feedback = element('span', undefined, 'copy-feedback');
+            feedback.setAttribute('role', 'status');
+            copy.addEventListener('click', async (event) => {
+                event.preventDefault();
+                try {
+                    await navigator.clipboard.writeText(value!.Address.trim());
+                    menu.hidePopover();
+                    showToast('Address copied');
+                } catch {
+                    feedback.textContent = 'Could not copy the address.';
+                }
+            });
+            menu.append(action, copy, feedback);
+            const toggle = element(
+                'button',
+                undefined,
+                'recipient-menu-toggle',
+            );
+            toggle.append(
+                name,
+                createIcon(ChevronDown, {
+                    width: 14,
+                    height: 14,
+                    'aria-hidden': 'true',
+                    focusable: 'false',
+                }),
+            );
+            toggle.type = 'button';
+            toggle.setAttribute('aria-label', `Actions for ${address}`);
+            toggle.setAttribute('aria-haspopup', 'dialog');
+            menu.setAttribute('role', 'dialog');
+            menu.setAttribute('aria-label', `Actions for ${address}`);
+            toggle.addEventListener('click', (event) => {
+                event.preventDefault();
+                feedback.textContent = '';
+                menu.togglePopover();
+                const bounds = toggle.getBoundingClientRect();
+                menu.style.left = `${Math.max(8, Math.min(bounds.left, window.innerWidth - menu.getBoundingClientRect().width - 8))}px`;
+                menu.style.top = `${Math.max(8, Math.min(bounds.bottom + 4, window.innerHeight - 60))}px`;
+            });
+            row.append(toggle, menu);
+        });
+        participants.append(row);
     }
     return participants;
 }
@@ -408,7 +545,10 @@ function renderHeaders(
     return disclosure;
 }
 
-function renderThread(thread: MailThread): HTMLLIElement {
+function renderThread(
+    thread: MailThread,
+    warningsByMessage = getThreadWarnings(threads.flat(), headersByMessage),
+): HTMLLIElement {
     const item = element('li', undefined, 'thread');
     const heading = element('h2', subject(thread[0]));
     const info = element('div', undefined, 'thread-info');
@@ -452,6 +592,16 @@ function renderThread(thread: MailThread): HTMLLIElement {
             renderParticipants(message),
             element('time', dateOf(message)),
         );
+        const warnings = warningsByMessage.get(message.ID) ?? [];
+        if (warnings.length) {
+            row.append(
+                element(
+                    'span',
+                    'Thread header warning: ' + warnings.join(' '),
+                    'thread-warning',
+                ),
+            );
+        }
         summary.append(row);
         const details = element('div', undefined, 'message-detail');
         const content = element('div', undefined, 'message-content');
@@ -542,19 +692,35 @@ function renderList() {
               ? countLabel(visible.length, 'thread')
               : query
                 ? 'No threads match your search.'
-                : 'No messages in the inbox.';
+                : recipient.value
+                  ? 'No messages for this recipient.'
+                  : 'No messages in the inbox.';
     const items = document.createDocumentFragment();
+    const warnings = getThreadWarnings(threads.flat(), headersByMessage);
     for (const thread of visible) {
-        items.append(renderThread(thread));
+        items.append(renderThread(thread, warnings));
     }
     list.replaceChildren(items);
 }
 
+function updateRecipientView(): void {
+    query<HTMLElement>('#recipient-view').hidden = !recipient.value;
+    query<HTMLElement>('#recipient-address').textContent = recipient.value;
+}
+
 function updateThreadMode() {
-    threads = gmailMode.checked
-        ? groupGmailThreads(inboxThreads)
+    updateRecipientView();
+    const selectedThreads = recipient.value
+        ? groupThreads(
+              filterMessagesByRecipient(inboxThreads.flat(), recipient.value),
+              headersByMessage,
+              { visibleReferencesOnly: true },
+          )
         : inboxThreads;
-    renderList();
+    threads = gmailMode.checked
+        ? groupGmailThreads(selectedThreads)
+        : selectedThreads;
+    searchThreads();
 }
 
 async function loadInbox() {
@@ -564,20 +730,26 @@ async function loadInbox() {
     const { signal } = controller;
     const nextHeaders = new Map(headersByMessage);
     search.disabled = true;
+    recipient.disabled = true;
     status.textContent = 'Loading inbox…';
     try {
         const messages = new Map<string, MailpitMessage>();
         let start = 0;
-        while (true) {
+        let limited = false;
+        while (start < maxMessages) {
             const page = await api<MailpitPage>(
-                'messages?limit=100&start=' + start,
+                `messages?limit=${Math.min(100, maxMessages - start)}&start=${start}`,
                 false,
                 signal,
             );
             if (signal.aborted) {
                 return;
             }
-            const batch = page.messages ?? [];
+            limited ||= page.total > maxMessages;
+            const batch = (page.messages ?? []).slice(
+                0,
+                Math.min(100, maxMessages - start),
+            );
             if (!batch.length) {
                 break;
             }
@@ -632,11 +804,10 @@ async function loadInbox() {
         for (const [id, headers] of nextHeaders) {
             headersByMessage.set(id, headers);
         }
+        query<HTMLElement>('#inbox-limit').hidden = !limited;
         inboxThreads = groupThreads([...messages.values()], headersByMessage);
+        updateRecipientView();
         loadError = false;
-        threads = gmailMode.checked
-            ? groupGmailThreads(inboxThreads)
-            : inboxThreads;
     } catch {
         if (!signal.aborted) {
             loadError = true;
@@ -645,12 +816,21 @@ async function loadInbox() {
         if (inboxLoad === controller) {
             inboxLoad = undefined;
             search.disabled = false;
-            searchThreads();
+            recipient.disabled = false;
+            updateThreadMode();
         }
     }
 }
 
 search.addEventListener('input', searchThreads);
+recipient.addEventListener('change', updateThreadMode);
+query<HTMLButtonElement>('#clear-recipient').addEventListener('click', () => {
+    if (recipient.disabled) {
+        return;
+    }
+    recipient.value = '';
+    updateThreadMode();
+});
 try {
     gmailMode.checked = localStorage.getItem(gmailModePreference) === 'true';
 } catch {

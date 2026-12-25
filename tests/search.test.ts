@@ -4,9 +4,11 @@ import test from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
 import { filterThreads } from '../src/search.ts';
+import { filterMessagesByRecipient, getRecipients } from '../src/recipients.ts';
 import type { MailpitMessage } from '../src/types.ts';
 import {
     buildMessageTree,
+    getThreadWarnings,
     groupGmailThreads,
     groupThreads,
 } from '../src/threads.ts';
@@ -56,6 +58,7 @@ interface TestElement {
     value: string;
     checked: boolean;
     disabled?: boolean;
+    hidden?: boolean;
     textContent: string;
     href?: string;
     dataset: Record<string, string>;
@@ -68,6 +71,10 @@ interface TestElement {
     setAttribute(): void;
     showModal(): void;
     close(): void;
+    hidePopover(): void;
+    togglePopover(): void;
+    style: Record<string, string>;
+    getBoundingClientRect(): { left: number; bottom: number };
     append(...children: TestElement[]): void;
     replaceChildren(...children: TestElement[]): void;
 }
@@ -96,6 +103,16 @@ function reader(storage = new Map<string, string>()) {
         checked: false,
         textContent: '',
         dataset: {},
+        style: {},
+        hidePopover() {
+            this.open = false;
+        },
+        togglePopover() {
+            this.open = !this.open;
+        },
+        getBoundingClientRect() {
+            return { left: 10, bottom: 20 };
+        },
         children: [],
         listeners: {},
         addEventListener(type, listener) {
@@ -116,14 +133,23 @@ function reader(storage = new Map<string, string>()) {
         },
     });
     const context = vm.createContext({
+        navigator: { clipboard: { writeText: async () => {} } },
         URL,
+        Check: [],
+        ChevronDown: [],
+        createIcon: () => element('svg'),
         Intl,
         AbortController,
         filterThreads,
+        filterMessagesByRecipient,
+        getRecipients,
+        getThreadWarnings,
         buildMessageTree,
         groupGmailThreads,
         groupThreads,
+        window: { confirm: () => true, innerWidth: 1000, innerHeight: 800 },
         document: {
+            addEventListener() {},
             querySelector(selector: string) {
                 let node = nodes.get(selector);
                 if (!node) {
@@ -187,6 +213,145 @@ const response = (Text: string): TestResponse => ({
     json: async () => ({ Text }),
 });
 
+const recipientFixture = `
+    const fixtureMessages = [
+        { ID: 'root', MessageID: '<root@example.test>', Subject: 'Topic', Created: '2026-01-01T00:00:00Z', To: [{Address:'alice@example.test'}] },
+        { ID: 'hidden', MessageID: '<hidden@example.test>', Subject: 'Re: Topic', Created: '2026-01-01T01:00:00Z', To: [{Address:'bob@example.test'}] },
+        { ID: 'reply', MessageID: '<reply@example.test>', Subject: 'Updated topic', Created: '2026-01-01T02:00:00Z', Cc: [{Address:'alice@example.test'}] }
+    ];
+    headersByMessage.set('hidden', {'In-Reply-To':['<root@example.test>']});
+    headersByMessage.set('reply', {'In-Reply-To':['<hidden@example.test>'], References:['<root@example.test> <hidden@example.test>']});
+    inboxThreads = groupThreads(fixtureMessages, headersByMessage);
+    updateRecipientView();
+    updateThreadMode();
+`;
+
+test('switches recipient views and applies Gmail mode only to visible messages', () => {
+    const { run, nodes } = reader();
+    run(recipientFixture);
+    nodes.get('#recipient').value = 'alice@example.test';
+    nodes.get('#recipient').listeners.change();
+    assert.deepEqual(
+        Array.from(
+            run<MailpitMessage[]>('threads.flat()'),
+            (message) => message.ID,
+        ),
+        ['root', 'reply'],
+    );
+    nodes.get('#gmail-mode').checked = true;
+    nodes.get('#gmail-mode').listeners.change();
+    assert.equal(run('threads.length'), 2);
+    assert.deepEqual(
+        Array.from(
+            run<MailpitMessage[]>('threads.flat()'),
+            (message) => message.ID,
+        ).sort(),
+        ['reply', 'root'],
+    );
+    nodes.get('#recipient').value = '';
+    nodes.get('#recipient').listeners.change();
+    assert.deepEqual(
+        Array.from(
+            run<MailpitMessage[]>('threads.flat()'),
+            (message) => message.ID,
+        ).sort(),
+        ['hidden', 'reply', 'root'],
+    );
+});
+
+test('does not use hidden parents when rebuilding the actual recipient view', () => {
+    const { run, nodes } = reader();
+    run(recipientFixture);
+    run(
+        "headersByMessage.set('reply', {'In-Reply-To':['<hidden@example.test>']})",
+    );
+    nodes.get('#recipient').value = 'alice@example.test';
+    nodes.get('#recipient').listeners.change();
+    assert.equal(run('threads.length'), 2);
+});
+
+test('limits body fetching and search results to the selected recipient', async () => {
+    const { run, nodes, requests, timers } = reader();
+    run(recipientFixture);
+    run("bodiesByMessage.set('hidden', 'private-only')");
+    nodes.get('#search').value = 'private-only';
+    nodes.get('#recipient').value = 'alice@example.test';
+    nodes.get('#recipient').listeners.change();
+    const pending = [...timers.values()][0]();
+    assert.deepEqual(
+        requests.map((request) => request.url),
+        [
+            'https://first.test/api/v1/message/root',
+            'https://first.test/api/v1/message/reply',
+        ],
+    );
+    for (const request of requests) {
+        request.resolve(response('Visible message body'));
+    }
+    await pending;
+    assert.equal(
+        nodes.get('#status').textContent,
+        'No threads match your search.',
+    );
+    assert.equal(nodes.get('#threads').children[0].children.length, 0);
+});
+
+test('deletes only the displayed thread messages and keeps an empty recipient view selected', async () => {
+    const { run, nodes, requests } = reader();
+    run(recipientFixture);
+    nodes.get('#recipient').value = 'alice@example.test';
+    nodes.get('#recipient').listeners.change();
+    const deleting = run<Promise<void>>(
+        "deleteMessages(threads[0], {disabled:false}, 'Delete?')",
+    );
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].options.body, '{"IDs":["root"]}');
+    requests[0].resolve({ ok: true, json: async () => ({}) });
+    for (let i = 0; i < 8; i++) {
+        await Promise.resolve();
+    }
+    assert.equal(requests.length, 2);
+    assert.equal(requests[1].options.body, '{"IDs":["reply"]}');
+    requests[1].resolve({ ok: true, json: async () => ({}) });
+    await deleting;
+    assert.deepEqual(
+        Array.from(
+            run<MailpitMessage[]>('inboxThreads.flat()'),
+            (message) => message.ID,
+        ),
+        ['hidden'],
+    );
+    assert.equal(nodes.get('#recipient').value, 'alice@example.test');
+    assert.equal(
+        nodes.get('#status').textContent,
+        'No messages for this recipient.',
+    );
+    nodes.get('#recipient').value = '';
+    nodes.get('#recipient').listeners.change();
+    assert.deepEqual(
+        Array.from(
+            run<MailpitMessage[]>('threads.flat()'),
+            (message) => message.ID,
+        ),
+        ['hidden'],
+    );
+});
+
+function renderedText(node: TestElement): string {
+    return (
+        node.textContent +
+        Array.from(
+            node.children.filter(
+                (child) =>
+                    !child.children[0]?.textContent.match(
+                        /^(View as|Clear View as) /,
+                    ),
+            ),
+            renderedText,
+        ).join('')
+    );
+}
+
 test('shows addresses in the summary without repeating them in the opened message', () => {
     const { run } = reader();
     const thread = run<TestElement>(`renderThread([{
@@ -198,18 +363,75 @@ test('shows addresses in the summary without repeating them in the opened messag
     const message = thread.children[1].children[0].children[0].children[0];
     const participants = message.children[0].children[0].children[1];
     assert.equal(message.open, false);
-    assert.deepEqual(
-        Array.from(participants.children, (child) => child.textContent),
-        [
-            'From: Alice <alice@example.test>',
-            'To: Bob <bob@example.test>, other@example.test',
-            'Cc: Carol <carol@example.test>',
-        ],
-    );
+    assert.deepEqual(Array.from(participants.children, renderedText), [
+        'From: Alice <alice@example.test>',
+        'To: Bob <bob@example.test>, other@example.test',
+        'Cc: Carol <carol@example.test>',
+    ]);
     assert.deepEqual(
         Array.from(message.children[1].children, (child) => child.tagName),
         ['DETAILS', 'DIV', 'BUTTON'],
     );
+});
+
+test('activates recipient views from individual To and Cc addresses without opening messages', () => {
+    const { run, nodes } = reader();
+    run(recipientFixture);
+    const participants = run<TestElement>(`renderParticipants({
+        ID: 'a', Created: '2026-01-01T00:00:00Z',
+        From: { Address: 'sender@example.test' },
+        To: [{ Address: 'bob@example.test' }, { Name: 'Alice', Address: ' Alice@Example.Test ' }],
+        Cc: [{ Address: 'bob@example.test' }]
+    })`);
+    assert.equal(participants.children[0].children[0].tagName, 'BUTTON');
+    const aliceMenu = participants.children[1].children[4];
+    const alice = aliceMenu.children[0];
+    assert.equal(alice.tagName, 'BUTTON');
+    assert.equal(alice.textContent, 'View as alice@example.test');
+    assert.equal(
+        participants.children[1].children[3].children[0].textContent,
+        'Alice < Alice@Example.Test >',
+    );
+    assert.equal(
+        participants.children[1].children[3].children[1].tagName,
+        'SVG',
+    );
+    let prevented = 0;
+    const event = {
+        preventDefault: () => {
+            prevented++;
+        },
+    };
+    participants.children[1].children[3].listeners.click(event);
+    assert.equal(nodes.get('#recipient').value, '');
+    assert.equal(aliceMenu.open, true);
+    alice.listeners.click(event);
+    assert.equal(nodes.get('#recipient').value, 'alice@example.test');
+    assert.deepEqual(
+        Array.from(
+            run<MailpitMessage[]>('threads.flat()'),
+            (message) => message.ID,
+        ),
+        ['root', 'reply'],
+    );
+    participants.children[2].children[1].children[0].listeners.click(event);
+    assert.equal(nodes.get('#recipient').value, 'bob@example.test');
+    assert.deepEqual(
+        Array.from(
+            run<MailpitMessage[]>('threads.flat()'),
+            (message) => message.ID,
+        ),
+        ['hidden'],
+    );
+    nodes.get('#recipient').disabled = true;
+    alice.listeners.click(event);
+    assert.equal(nodes.get('#recipient').value, 'bob@example.test');
+    assert.equal(prevented, 4);
+    nodes.get('#recipient').disabled = false;
+    nodes.get('#clear-recipient').listeners.click();
+    assert.equal(nodes.get('#recipient').value, '');
+    assert.equal(run('threads.flat().length'), 3);
+    assert.equal(run("document.querySelector('#recipient-view').hidden"), true);
 });
 
 test('omits empty address rows from the summary', () => {
@@ -218,10 +440,9 @@ test('omits empty address rows from the summary', () => {
         ID: 'a', Created: '2026-01-01T00:00:00Z',
         From: { Address: 'alice@example.test' }, To: [], Cc: null
     })`);
-    assert.deepEqual(
-        Array.from(participants.children, (child) => child.textContent),
-        ['From: alice@example.test'],
-    );
+    assert.deepEqual(Array.from(participants.children, renderedText), [
+        'From: alice@example.test',
+    ]);
     const empty = run<TestElement>(
         "renderParticipants({ ID: 'empty', Created: '2026-01-01T00:00:00Z' })",
     );
@@ -430,4 +651,204 @@ test('shows body matches and reports incomplete search results on a partial fail
         /^1 thread.*could not be searched/,
     );
     assert.equal(nodes.get('#threads').children[0].children.length, 1);
+});
+
+test('consumes an outside dismissal click before it can toggle a message', () => {
+    const { run } = reader();
+    run(`
+        const menu = document.querySelector('.recipient-menu:popover-open');
+        menu.open = true;
+        menu.matches = () => menu.open;
+        let prevented = false;
+        let stopped = false;
+        const click = {
+            preventDefault() { prevented = true; },
+            stopPropagation() { stopped = true; }
+        };
+        // Capture pointerdown before native popover light dismissal runs.
+        captureMenuPointerDown({ composedPath: () => [] });
+        menu.open = false;
+        captureMenuClick(click);
+    `);
+    assert.equal(run('prevented'), true);
+    assert.equal(run('stopped'), true);
+    run('prevented = false; stopped = false; captureMenuClick(click);');
+    assert.equal(run('prevented'), false);
+    assert.equal(run('stopped'), false);
+    run(`
+        menu.open = true;
+        captureMenuPointerDown({ composedPath: () => [menu] });
+        captureMenuClick(click);
+    `);
+    assert.equal(run('prevented'), false);
+    assert.equal(run('stopped'), false);
+    assert.equal(run('menu.open'), true);
+});
+
+test('copies the bare recipient address and reports clipboard failures', async () => {
+    const { run, nodes } = reader();
+    run(`
+        let copiedAddress = '';
+        navigator.clipboard.writeText = async (text) => { copiedAddress = text; };
+        const copyParticipants = renderParticipants({
+            ID: 'copy', Created: '2026-01-01T00:00:00Z',
+            To: [{ Name: 'Alice', Address: ' Alice@Example.Test ' }]
+        });
+        const copyMenu = copyParticipants.children[0].children[1];
+        const copyAction = copyMenu.children[1];
+        copyMenu.open = true;
+    `);
+    assert.equal(run('copyAction.textContent'), 'Copy address');
+    await run('copyAction.listeners.click({ preventDefault() {} })');
+    assert.equal(run('copiedAddress'), 'Alice@Example.Test');
+    assert.equal(run('copyMenu.open'), false);
+    assert.equal(nodes.get('#toast').textContent, 'Address copied');
+    run("document.querySelector('#toast').textContent = '';");
+    assert.equal(nodes.get('#recipient').value, '');
+    run(
+        "copyMenu.open = true; navigator.clipboard.writeText = async () => { throw new Error('denied'); };",
+    );
+    await run('copyAction.listeners.click({ preventDefault() {} })');
+    assert.equal(
+        run('copyMenu.children[2].textContent'),
+        'Could not copy the address.',
+    );
+    assert.equal(run('copyMenu.open'), true);
+    assert.equal(nodes.get('#toast').textContent, '');
+    assert.equal(nodes.get('#recipient').value, '');
+});
+
+test('offers View as and copy actions for From addresses too', async () => {
+    const { run, nodes } = reader();
+    run(recipientFixture);
+    run(`
+        let copiedSender = '';
+        navigator.clipboard.writeText = async (text) => { copiedSender = text; };
+        const senderParticipants = renderParticipants({
+            ID: 'sender', Created: '2026-01-01T00:00:00Z',
+            From: { Name: 'Bob', Address: 'bob@example.test' }
+        });
+        const senderMenu = senderParticipants.children[0].children[1];
+    `);
+    assert.equal(
+        run('senderMenu.children[0].textContent'),
+        'View as bob@example.test',
+    );
+    assert.equal(run('senderMenu.children[1].textContent'), 'Copy address');
+    await run('senderMenu.children[1].listeners.click({preventDefault() {}})');
+    assert.equal(run('copiedSender'), 'bob@example.test');
+    run('senderMenu.children[0].listeners.click({preventDefault() {}})');
+    assert.equal(nodes.get('#recipient').value, 'bob@example.test');
+    assert.deepEqual(
+        Array.from(
+            run<MailpitMessage[]>('threads.flat()'),
+            (message) => message.ID,
+        ),
+        ['hidden'],
+    );
+});
+
+test('hides the copy toast automatically and restarts its timeout on another copy', async () => {
+    const { run, nodes, timers } = reader();
+    run("showToast('Address copied')");
+    assert.equal(nodes.get('#toast').textContent, 'Address copied');
+    const firstTimer = run<number>('toastTimer');
+    run("showToast('Address copied')");
+    assert.equal(timers.has(firstTimer), false);
+    assert.equal(nodes.get('#toast').textContent, 'Address copied');
+    await timers.get(run<number>('toastTimer'))!();
+    assert.equal(nodes.get('#toast').textContent, '');
+    assert.equal(run('toastTimer'), undefined);
+});
+
+test('marks only the current View as address in address menus', () => {
+    const { run, nodes } = reader();
+    run(recipientFixture);
+    nodes.get('#recipient').value = 'alice@example.test';
+    run(`
+        updateThreadMode();
+        const selectedParticipants = renderParticipants({
+            ID: 'selected', Created: '2026-01-01T00:00:00Z',
+            To: [{Address: 'Alice@Example.Test'}, {Address: 'bob@example.test'}]
+        });
+        const selectedAction = selectedParticipants.children[0].children[1].children[0];
+        const otherAction = selectedParticipants.children[0].children[4].children[0];
+    `);
+    assert.equal(run('selectedAction.children[0].tagName'), 'SVG');
+    assert.equal(run('selectedAction.children[1].textContent'), 'Viewing');
+    assert.equal(run('otherAction.children.length'), 0);
+    assert.equal(
+        run('selectedAction.textContent'),
+        'Clear View as alice@example.test',
+    );
+    assert.equal(run('otherAction.textContent'), 'View as bob@example.test');
+    run('selectedAction.listeners.click({preventDefault() {}})');
+    assert.equal(nodes.get('#recipient').value, '');
+    assert.equal(run('threads.flat().length'), 3);
+    assert.equal(run("document.querySelector('#recipient-view').hidden"), true);
+    const action = run<TestElement>(`renderParticipants({
+        ID: 'cleared', Created: '2026-01-01T00:00:00Z',
+        To: [{Address: 'alice@example.test'}]
+    }).children[0].children[1].children[0]`);
+    assert.equal(action.children.length, 0);
+});
+
+test('stops loading at 500 messages and excludes older cached headers', async () => {
+    const { run, requests, nodes } = reader();
+    run(`
+        const cappedMessages = Array.from({length: 501}, (_, i) => ({
+            ID: String(i), MessageID: '<' + i + '@example.test>',
+            Created: new Date(Date.UTC(2026, 0, 1) - i * 1000).toISOString()
+        }));
+        for (const message of cappedMessages) headersByMessage.set(message.ID, {});
+    `);
+    const loading = run<Promise<void>>('loadInbox()');
+    for (let page = 0; page < 5; page++) {
+        assert.equal(requests.length, page + 1);
+        assert.ok(
+            requests[page].url.endsWith(
+                `messages?limit=100&start=${page * 100}`,
+            ),
+        );
+        requests[page].resolve({
+            ok: true,
+            json: async () => ({
+                total: 501,
+                messages: run<MailpitMessage[]>(
+                    `cappedMessages.slice(${page * 100}, ${(page + 1) * 100})`,
+                ),
+            }),
+        });
+        await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+    await loading;
+    assert.equal(requests.length, 5);
+    assert.equal(run('inboxThreads.flat().length'), 500);
+    assert.equal(run("headersByMessage.has('500')"), false);
+    assert.equal(nodes.get('#inbox-limit').hidden, false);
+    const reloading = run<Promise<void>>('loadInbox()');
+    requests[5].resolve({
+        ok: true,
+        json: async () => ({
+            total: 1,
+            messages: run('cappedMessages.slice(0, 1)'),
+        }),
+    });
+    await reloading;
+    assert.equal(run('inboxThreads.flat().length'), 1);
+    assert.equal(nodes.get('#inbox-limit').hidden, true);
+});
+
+test('shows threading warnings in the collapsed message summary', () => {
+    const { run } = reader();
+    const warning = run<TestElement>(`
+        headersByMessage.set('warning', {
+            'In-Reply-To': ['<parent@example.test>'],
+            References: ['<other@example.test>']
+        });
+        const warningMessage = {ID: 'warning', Created: '2026-01-01T00:00:00Z'};
+        renderThread([warningMessage], getThreadWarnings([warningMessage], headersByMessage))
+            .children[1].children[0].children[0].children[0].children[0].children[0].children[3]
+    `);
+    assert.match(warning.textContent, /Thread header warning:.*does not match/);
 });

@@ -27,28 +27,49 @@
         </header>
         <main>
             <section class="inbox-controls" aria-label="Inbox filters">
-                <div class="search-field">
-                    <span
-                        class="search-icon"
-                        data-lucide="search"
-                        aria-hidden="true"
-                    ></span>
-                    <input
-                        id="search"
-                        type="search"
-                        aria-label="Search messages"
-                        placeholder="Search subject, address, or body"
-                    />
+                <div class="search-controls">
+                    <div class="search-field">
+                        <span
+                            class="search-icon"
+                            data-lucide="search"
+                            aria-hidden="true"
+                        ></span>
+                        <input
+                            id="search"
+                            type="search"
+                            aria-label="Search messages"
+                            placeholder="Search subject, address, or body"
+                        />
+                    </div>
+                    <label class="thread-mode"
+                        ><input id="gmail-mode" type="checkbox" /> Gmail
+                        compatibility mode</label
+                    >
                 </div>
-                <label class="thread-mode"
-                    ><input id="gmail-mode" type="checkbox" /> Gmail
-                    compatibility mode</label
+                <input id="recipient" type="hidden" disabled />
+                <div
+                    id="recipient-view"
+                    class="recipient-filter"
+                    role="status"
+                    hidden
                 >
+                    <strong
+                        >Viewing as <span id="recipient-address"></span
+                    ></strong>
+                    <button id="clear-recipient" type="button">
+                        Clear View as
+                    </button>
+                </div>
             </section>
+            <p id="inbox-limit" class="message-feedback" role="status" hidden>
+                Showing the latest 500 messages. Search and View as apply within
+                this limit.
+            </p>
             <p id="status" role="status">Loading inbox…</p>
             <p id="delete-status" class="message-feedback" role="status"></p>
             <ol id="threads" aria-label="Mail threads"></ol>
         </main>
+        <div id="toast" class="toast" role="status" aria-atomic="true"></div>
         <dialog id="connection-settings" aria-labelledby="settings-title">
             <form id="connection-form">
                 <h2 id="settings-title">Connect to Mailpit</h2>

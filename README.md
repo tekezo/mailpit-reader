@@ -2,7 +2,13 @@
 
 Mailpit Reader displays captured Mailpit messages as reply trees in a single-column inbox. Search by subject, email address, or plain-text body, and click a message to read it inline. You can delete individual messages or an entire displayed thread after confirmation.
 
+The reader loads at most the latest 500 messages in Mailpit’s listing order. Search and recipient views apply within those messages. Older messages are excluded from thread construction.
+
 Search also loads unopened message bodies, showing progress and reporting incomplete results if a request fails. Open messages stay open when filtering or changing thread mode. Expand **Headers** inside a message to inspect its captured header fields; headers are hidden by default. Use **Open Mailpit** to open the Mailpit web UI in another tab for HTML and attachments.
+
+Open the menu beside an address in a message’s **From**, **To**, or **Cc** and choose **View as** to see only messages whose **To** or **Cc** includes that address. The choices come from the captured messages, and address matching ignores case. Threads are rebuilt using only these messages: references to invisible Message-IDs do not link threads, even when multiple visible messages reference the same invisible parent. A visible ancestor in `References` can still connect replies. Each message chooses its own parent from its `In-Reply-To`, then its nearest visible `References` entry. Relationships between other messages are not inferred from that ancestor list, so missing headers are not repaired by the reader. Header inspection retains the original values so you can check how the messages were addressed and threaded. Search and Gmail compatibility mode apply within this view, and **Delete thread** deletes only the displayed messages. The highlighted banner shows the active recipient; choose **Clear View as** to return to the complete inbox.
+
+Messages with contradictory threading headers show a warning even while collapsed. Checks cover a single `In-Reply-To` disagreeing with the end of `References`, a `References` ancestor list differing from an unambiguous visible parent's inherited list, self references, and duplicate IDs in `References`. Invisible parents are not inspected. Missing fields and multiple-parent replies are not flagged by these consistency checks; absence of a warning is not full header validation. Warnings preserve the existing grouping and original headers.
 
 ## Run locally
 
