@@ -424,6 +424,32 @@ async function deleteMessages(
     }
 }
 
+function addressIcon(address: string): HTMLSpanElement {
+    // A local visual fingerprint; no external avatar service receives addresses.
+    let hash = 2166136261;
+    for (const character of address.trim().toLowerCase()) {
+        hash = Math.imul(hash ^ character.codePointAt(0)!, 16777619) >>> 0;
+    }
+    const icon = element('span', undefined, 'address-icon');
+    icon.setAttribute('aria-hidden', 'true');
+    icon.style.color = `hsl(${(hash >>> 16) % 360} 65% 38%)`;
+    for (let row = 0; row < 5; row++) {
+        for (let column = 0; column < 5; column++) {
+            const bit = row * 3 + Math.min(column, 4 - column);
+            const filled =
+                ((hash >>> bit) & 1) !== 0 || (row === 2 && column === 2);
+            icon.append(
+                element(
+                    'span',
+                    undefined,
+                    filled ? 'address-icon-cell filled' : 'address-icon-cell',
+                ),
+            );
+        }
+    }
+    return icon;
+}
+
 function renderParticipants(message: MailpitMessage): HTMLSpanElement {
     const participants = element('span', undefined, 'message-participants');
     const fields: [string, (MailpitAddress | null | undefined)[]][] = [
@@ -502,6 +528,7 @@ function renderParticipants(message: MailpitMessage): HTMLSpanElement {
                 'recipient-menu-toggle',
             );
             toggle.append(
+                addressIcon(address),
                 name,
                 createIcon(ChevronDown, {
                     width: 14,

@@ -54,6 +54,7 @@ test('continues matching subjects, sender names, and recipient addresses', () =>
 
 interface TestElement {
     tagName: string;
+    className?: string;
     open: boolean;
     value: string;
     checked: boolean;
@@ -389,11 +390,11 @@ test('activates recipient views from individual To and Cc addresses without open
     assert.equal(alice.tagName, 'BUTTON');
     assert.equal(alice.textContent, 'View as alice@example.test');
     assert.equal(
-        participants.children[1].children[3].children[0].textContent,
+        participants.children[1].children[3].children[1].textContent,
         'Alice < Alice@Example.Test >',
     );
     assert.equal(
-        participants.children[1].children[3].children[1].tagName,
+        participants.children[1].children[3].children[2].tagName,
         'SVG',
     );
     let prevented = 0;
@@ -851,4 +852,33 @@ test('shows threading warnings in the collapsed message summary', () => {
             .children[1].children[0].children[0].children[0].children[0].children[0].children[3]
     `);
     assert.match(warning.textContent, /Thread header warning:.*does not match/);
+});
+
+test('gives addresses stable symmetric identicons without using their display names', () => {
+    const { run } = reader();
+    const first = run<TestElement>("addressIcon('Alice@Example.Test')");
+    const same = run<TestElement>("addressIcon(' alice@example.test ')");
+    const other = run<TestElement>("addressIcon('bob@example.test')");
+    const fingerprint = (icon: TestElement) => ({
+        color: icon.style.color,
+        cells: Array.from(icon.children, (cell) => cell.className),
+    });
+    assert.deepEqual(fingerprint(first), fingerprint(same));
+    assert.notDeepEqual(fingerprint(first), fingerprint(other));
+    assert.equal(first.children.length, 25);
+    for (let row = 0; row < 5; row++) {
+        for (let column = 0; column < 5; column++) {
+            assert.equal(
+                first.children[row * 5 + column].className,
+                first.children[row * 5 + 4 - column].className,
+            );
+        }
+    }
+    for (const field of ['From', 'To', 'Cc']) {
+        const participant = run<TestElement>(`renderParticipants({
+            ID: 'icon', Created: '2026-01-01T00:00:00Z',
+            [${JSON.stringify(field)}]: ${field === 'From' ? "{Address:'alice@example.test',Name:'Different name'}" : "[{Address:'alice@example.test'}]"}
+        }).children[0].children[0].children[0]`);
+        assert.deepEqual(fingerprint(participant), fingerprint(first));
+    }
 });

@@ -581,3 +581,21 @@ button:disabled {
     font-weight: 500;
     overflow-wrap: anywhere;
 }
+
+.address-icon {
+    display: inline-grid;
+    grid-template-columns: repeat(5, 1fr);
+    grid-template-rows: repeat(5, 1fr);
+    width: 1.4rem;
+    height: 1.4rem;
+    padding: 0.15rem;
+    border: 1px solid var(--outline);
+    border-radius: 0.2rem;
+    background: #fff;
+    flex-shrink: 0;
+    margin-right: 0.15rem;
+}
+
+.address-icon-cell.filled {
+    background: currentcolor;
+}
