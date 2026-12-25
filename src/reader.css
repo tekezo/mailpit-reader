@@ -1,0 +1,401 @@
+:root {
+    color-scheme: light dark;
+    font-family: system-ui, sans-serif;
+    color: light-dark(#222940, #eef0f8);
+    background: light-dark(#f1f3fa, #171b29);
+
+    --panel: light-dark(#fff, #22283a);
+    --outline: light-dark(#d7dce9, #434b60);
+    --muted: light-dark(#555f75, #bec6da);
+    --accent: light-dark(#334491, #b4c1ff);
+    --selected: light-dark(#edf0ff, #313d6a);
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+}
+
+.topbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 1rem;
+    padding: 0.85rem clamp(1rem, 4vw, 3rem);
+    background: light-dark(#202c53, #273151);
+    color: #fff;
+}
+
+h1,
+h2 {
+    margin: 0;
+}
+
+h1 {
+    font-size: 1.3rem;
+    letter-spacing: 0.01em;
+}
+
+h2 {
+    font-size: 1.4rem;
+    overflow-wrap: anywhere;
+}
+
+nav {
+    display: flex;
+    gap: 0.75rem 1rem;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+a {
+    color: var(--accent);
+}
+
+nav a {
+    color: #fff;
+}
+
+button,
+input {
+    font: inherit;
+    color: inherit;
+}
+
+button {
+    cursor: pointer;
+}
+
+nav button {
+    padding: 0.35rem 0.8rem;
+    border: 1px solid #a3aed4;
+    border-radius: 0.4rem;
+    background: transparent;
+}
+
+main {
+    max-width: 72rem;
+    margin: 0 auto;
+    padding: clamp(0.75rem, 3vw, 2rem);
+}
+
+.inbox-controls,
+.thread {
+    border: 1px solid var(--outline);
+    border-radius: 0.65rem;
+    background: var(--panel);
+    min-width: 0;
+    padding: 1rem;
+}
+
+.inbox-controls {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+
+.search-field {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+}
+
+.search-icon {
+    position: absolute;
+    top: 50%;
+    left: 0.75rem;
+    width: 1.1rem;
+    height: 1.1rem;
+    transform: translateY(-50%);
+    color: var(--muted);
+    pointer-events: none;
+}
+
+label {
+    font-weight: 650;
+}
+
+input {
+    display: block;
+    width: 100%;
+    margin-top: 0.5rem;
+    padding: 0.55rem 0.7rem;
+    border: 1px solid var(--outline);
+    border-radius: 0.4rem;
+    background: var(--panel);
+}
+
+.thread-mode {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex: 0 0 auto;
+    margin: 0;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.thread-mode input {
+    width: auto;
+    margin: 0;
+}
+
+#search {
+    margin: 0;
+    padding-left: 2.4rem;
+}
+
+#status {
+    color: var(--muted);
+    font-size: 0.9rem;
+}
+
+#threads {
+    display: grid;
+    gap: 1rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.thread-meta,
+.message-from,
+time {
+    color: var(--muted);
+    font-size: 0.85rem;
+}
+
+.thread-meta {
+    margin: 0.35rem 0 0;
+}
+
+.thread-heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+.thread-info {
+    min-width: 0;
+}
+
+.messages {
+    margin: 1rem 0 0;
+    padding: 0;
+    display: grid;
+    gap: 0.65rem;
+    list-style: none;
+}
+
+.message-branch {
+    min-width: 0;
+}
+
+.message-replies {
+    display: grid;
+    gap: 0.65rem;
+    margin: 0.65rem 0 0 0.5rem;
+    padding: 0 0 0 clamp(0.5rem, 2vw, 1.25rem);
+    border-left: 1px solid var(--outline);
+    list-style: none;
+}
+
+.message-replies > .message-branch {
+    position: relative;
+}
+
+.message-replies > .message-branch::before {
+    position: absolute;
+    top: 1.35rem;
+    right: 100%;
+    width: clamp(0.5rem, 2vw, 1.25rem);
+    border-top: 1px solid var(--outline);
+    content: '';
+}
+
+.message {
+    position: relative;
+    border: 1px solid var(--outline);
+    border-radius: 0.5rem;
+    overflow-wrap: anywhere;
+}
+
+summary {
+    padding: 0.8rem;
+    cursor: pointer;
+    font-weight: 600;
+}
+
+.message-from {
+    display: block;
+    margin-top: 0.25rem;
+    font-weight: 400;
+}
+
+summary time {
+    display: inline-block;
+    margin-left: 0.75rem;
+    font-weight: 400;
+}
+
+.message-detail {
+    padding: 0 0.9rem 1rem;
+}
+
+dl {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0.35rem 0.75rem;
+    font-size: 0.9rem;
+}
+
+dt {
+    color: var(--muted);
+}
+
+dd {
+    margin: 0;
+    min-width: 0;
+}
+
+pre {
+    white-space: pre-wrap;
+    font: inherit;
+    line-height: 1.65;
+}
+
+.message-headers {
+    margin: 0.85rem 0;
+    border: 1px solid var(--outline);
+    border-radius: 0.4rem;
+}
+
+.message-headers summary {
+    padding: 0.55rem 0.75rem;
+    color: var(--muted);
+    font-size: 0.85rem;
+}
+
+:where(.message-headers) pre,
+:where(.message-headers) p {
+    margin: 0;
+    padding: 0 0.75rem 0.75rem;
+    font-size: 0.8rem;
+}
+
+.message-headers pre {
+    font-family: ui-monospace, monospace;
+    line-height: 1.5;
+}
+
+.message-content {
+    border-top: 1px solid var(--outline);
+    margin: 0.85rem 0;
+    padding-top: 0.4rem;
+}
+
+.thread-delete {
+    flex: 0 0 auto;
+}
+
+.thread-delete,
+.message-delete {
+    font-size: 0.875rem;
+    padding: 0.3rem 0.6rem;
+    border: 1px solid var(--outline);
+    border-radius: 0.4rem;
+    background: var(--panel);
+    color: light-dark(#9c2431, #ffb9bf);
+}
+
+.message-feedback {
+    margin: 0 0 0.85rem;
+    font-size: 0.9rem;
+}
+
+.message-feedback:empty {
+    display: none;
+}
+
+dialog {
+    width: min(30rem, calc(100% - 2rem));
+    padding: 1.4rem;
+    border: 1px solid var(--outline);
+    border-radius: 0.65rem;
+    background: var(--panel);
+    color: inherit;
+}
+
+dialog::backdrop {
+    background: #101626a6;
+}
+
+dialog h2 {
+    margin-bottom: 1rem;
+}
+
+.thread-heading h2 {
+    min-width: 0;
+}
+
+dialog p {
+    color: var(--muted);
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+}
+
+dialog .settings-error {
+    color: light-dark(#9c2431, #ffb9bf);
+}
+
+.settings-error:empty {
+    display: none;
+}
+
+.settings-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+}
+
+.settings-actions button {
+    padding: 0.4rem 0.65rem;
+    border: 1px solid var(--outline);
+    border-radius: 0.4rem;
+    background: var(--panel);
+}
+
+.settings-actions button[type='submit'] {
+    background: var(--selected);
+    color: var(--accent);
+}
+
+button:disabled {
+    cursor: wait;
+    opacity: 0.65;
+}
+
+@media (width <= 48rem) {
+    .inbox-controls {
+        gap: 0.65rem;
+        padding: 0.75rem;
+    }
+
+    .thread-mode {
+        font-size: 0.8rem;
+    }
+
+    .thread-heading {
+        flex-wrap: wrap;
+    }
+
+    summary time {
+        display: block;
+        margin: 0.25rem 0 0;
+    }
+}

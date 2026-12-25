@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Mailpit Reader</title>
+        <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+        <script type="module" src="./src/main.ts"></script>
+    </head>
+    <body>
+        <header class="topbar">
+            <h1>Mailpit Reader</h1>
+            <nav aria-label="Inbox actions">
+                <button id="settings" type="button" disabled>Settings</button>
+                <a
+                    id="open-mailpit"
+                    href="#"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    hidden
+                    >Open Mailpit</a
+                >
+            </nav>
+        </header>
+        <main>
+            <section class="inbox-controls" aria-label="Inbox filters">
+                <div class="search-field">
+                    <span
+                        class="search-icon"
+                        data-lucide="search"
+                        aria-hidden="true"
+                    ></span>
+                    <input
+                        id="search"
+                        type="search"
+                        aria-label="Search messages"
+                        placeholder="Search subject, address, or body"
+                    />
+                </div>
+                <label class="thread-mode"
+                    ><input id="gmail-mode" type="checkbox" /> Gmail
+                    compatibility mode</label
+                >
+            </section>
+            <p id="status" role="status">Loading inbox…</p>
+            <p id="delete-status" class="message-feedback" role="status"></p>
+            <ol id="threads" aria-label="Mail threads"></ol>
+        </main>
+        <dialog id="connection-settings" aria-labelledby="settings-title">
+            <form id="connection-form">
+                <h2 id="settings-title">Connect to Mailpit</h2>
+                <label for="mailpit-url">Mailpit URL</label>
+                <input
+                    id="mailpit-url"
+                    type="url"
+                    required
+                    autofocus
+                    aria-describedby="mailpit-url-help"
+                />
+                <p id="mailpit-url-help">
+                    Enter the URL of the Mailpit web interface, for example
+                    http://localhost:8025/. Include any path prefix. The API
+                    endpoint is configured automatically.
+                </p>
+                <p id="settings-error" class="settings-error" role="alert"></p>
+                <div class="settings-actions">
+                    <button id="cancel-settings" type="button">Cancel</button>
+                    <button type="submit">Save and connect</button>
+                </div>
+            </form>
+        </dialog>
+    </body>
+</html>

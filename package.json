@@ -1,0 +1,37 @@
+{
+    "name": "mailpit-reader",
+    "private": true,
+    "type": "module",
+    "packageManager": "pnpm@12.29.0",
+    "engines": {
+        "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
+    },
+    "scripts": {
+        "dev": "vite",
+        "build": "pnpm run typecheck && vite build",
+        "preview": "vite preview",
+        "format": "prettier --write .",
+        "format:check": "prettier --check .",
+        "lint": "eslint . --max-warnings 0 && stylelint \"src/**/*.css\" --max-warnings 0 && html-validate index.html",
+        "lint:fix": "eslint . --fix && stylelint \"src/**/*.css\" --fix && html-validate index.html",
+        "typecheck": "tsc --noEmit",
+        "test": "node --test tests/*.test.ts",
+        "check": "pnpm run format:check && pnpm run lint && pnpm run typecheck && pnpm run test"
+    },
+    "devDependencies": {
+        "@eslint/js": "10.0.1",
+        "@types/node": "22.20.8",
+        "eslint": "10.17.0",
+        "globals": "17.15.1",
+        "html-validate": "11.30.0",
+        "prettier": "3.10.3",
+        "stylelint": "18.2.0",
+        "stylelint-config-standard": "41.1.0",
+        "typescript": "6.0.3",
+        "typescript-eslint": "8.77.0",
+        "vite": "8.4.5"
+    },
+    "dependencies": {
+        "lucide": "1.96.0"
+    }
+}
