@@ -3,7 +3,7 @@
 HOST ?= 127.0.0.1
 PORT ?= 8000
 
-.PHONY: serve build deploy preview install audit format format-check lint lint-fix test check
+.PHONY: serve build deploy preview install audit format format-check lint lint-fix test check demo screenshot
 
 serve:
 	pnpm run dev --host "$(HOST)" --port "$(PORT)"
@@ -42,3 +42,10 @@ test:
 
 check:
 	pnpm run check
+
+demo: build
+	pnpm run demo
+
+screenshot: build
+	pnpm exec playwright install chromium
+	pnpm run screenshot
